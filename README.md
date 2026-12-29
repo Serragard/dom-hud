@@ -25,6 +25,7 @@ Ensuite, activer **HUD de Dom** dans **Manage Modules**. Désactiver les autres 
 - **✕ à côté d'un sort** : arrête la concentration.
 - **Réactions** : le menu de Midi-QOL prend le style du HUD. Survole une réaction pour lire sa fiche.
 - **Cibles** : après avoir placé un gabarit, une fenêtre montre qui est touché. **✕** enlève une cible, Shift + clic en ajoute une. Elle s'ouvre aussi quand rien n'est ciblé. L'animation du sort attend « Lancer ».
+- **Fenêtres de demande** : le lancement d'un sort, les jets et les questions prennent aussi le style de ton personnage.
 - **Roue dentée** : couleur du fond, police, taille et largeur (de 13 à 30 cases par rangée, selon la place).
 
 ## Pour le MJ

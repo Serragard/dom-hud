@@ -421,7 +421,7 @@ const habiller = (h, a, titre) => {
   const s = styleDe(a), col = (pnj(a) ? game.settings.get(ID, "couleurMonstres") : drapeau(a, "couleur")) || STYLES[s], f = game.settings.get(ID, "police");
   h.classList.add("dom-reac"); h.dataset.s = s; h.style.setProperty("--col", sombre(col));
   if (f) for (const k of ["--f", "--ft"]) h.style.setProperty(k, `"${f}", sans-serif`);
-  const t = h.querySelector(".window-header .window-title"); if (t && !t.parentElement.querySelector(".dr-t")) t.insertAdjacentHTML("beforebegin", `<span class="dr-t">${titre}</span>`);
+  const t = h.querySelector(".window-header .window-title"); if (t && !t.parentElement.querySelector(".dr-t")) t.insertAdjacentHTML("beforebegin", `<span class="dr-t">${esc(titre)}</span>`);
 };
 const habillerReaction = app => {
   const h = app.element, a = app.data?.actor, B = app.data?.buttons, corps = h?.querySelector(".dialog-buttons"); if (!a || !B || !corps) return;
@@ -483,6 +483,22 @@ const retenirAnimations = () => {
     };
   }
 };
+/* ---------- toutes les fenêtres de demande (sorts, jets, questions) ---------- */
+let dernier = null;
+const demandeur = app => {
+  let a = null; try { a = app.activity?.actor ?? app.config?.subject?.actor ?? app.config?.subject; } catch { /* fenêtre sans contexte */ }
+  if (a?.documentName === "Actor") return a;
+  if (!game.user.isGM && game.user.character) return game.user.character;
+  return dernier && Date.now() - dernier.t < 120000 ? dernier.a : actor;
+};
+const FEN_EXCLUES = "style,table,iframe,canvas,nav.tabs,.tabs,.editor,prose-mirror,.dom-reac";
+const habillerDemande = (app, h) => {
+  h = h instanceof HTMLElement ? h : h?.[0] ?? app.element?.[0] ?? app.element; if (!h?.querySelector || h.classList.contains("dom-reac") && !h.classList.contains("dom-fen")) return;
+  const connue = h.matches(".activity-usage,.roll-configuration") || h.querySelector(".cpr-dialog"), simple = app instanceof foundry.applications.api.DialogV2 || (globalThis.Dialog && app instanceof Dialog) || /ChoiceDialog/.test(app.constructor.name);
+  if (!connue && (!simple || h.querySelector(FEN_EXCLUES) || h.scrollHeight > 640)) return;
+  const a = demandeur(app); habiller(h, a?.documentName === "Actor" ? a : { type: "npc" }, app.title ?? h.querySelector(".window-title")?.textContent ?? "");
+  h.classList.add("dom-fen");
+};
 // ouvre la fenêtre pour les zones et quand rien n'est ciblé; une seule fois par poste, pour respecter un choix fait ensuite
 const activerCibles = async () => {
   if (!game.modules.get("midi-qol")?.active || !game.settings.get(ID, "cibles") || game.settings.get(ID, "ciblesPosees")) return;
@@ -511,6 +527,9 @@ const ecouter = () => {
   });
   Hooks.on("renderReactionDialog", app => { try { habillerReaction(app); } catch (e) { console.warn("HUD de Dom |", e); } });
   Hooks.on("renderTargetConfirmationDialog", app => { try { habillerCibles(app); } catch (e) { console.warn("HUD de Dom |", e); } });
+  const demande = (app, h) => { try { habillerDemande(app, h); } catch (e) { console.warn("HUD de Dom |", e); } };
+  Hooks.on("renderApplicationV2", demande); Hooks.on("renderDialog", demande);
+  Hooks.on("dnd5e.preUseActivity", act => { if (act?.actor) dernier = { a: act.actor, t: Date.now() }; });
   Hooks.on("closeReactionDialog", () => cacherFiche());
   Hooks.on("collapseSidebar", () => setTimeout(maj, 260));
 };
@@ -522,7 +541,7 @@ const reglagesFoundry = () => {
   game.settings.register(ID, "police", { name: "Police du HUD", scope: "client", config: false, type: String, default: "", onChange: maj });
   game.settings.register(ID, "couleurMonstres", { name: "Couleur du fond des monstres", hint: "Vide : noir.", scope: "client", config: false, type: String, default: "", onChange: maj });
 };
-globalThis.DomHud = { version: "1.0.8", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
-const demarrer = () => { if (game.system.id !== "dnd5e") return; brancher(); ecouter(); choisir(); chargerCommunes().catch(e => console.warn("HUD de Dom |", e)); nomsDegats(); retenirAnimations(); activerCibles().catch(e => console.warn("HUD de Dom |", e)); };
+globalThis.DomHud = { version: "1.0.9", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
+const demarrer = () => { if (game.system.id !== "dnd5e") return; brancher(); ecouter(); choisir(); chargerCommunes().catch(e => console.warn("HUD de Dom |", e)); nomsDegats(); retenirAnimations(); Hooks.once("aa.initialize", retenirAnimations); activerCibles().catch(e => console.warn("HUD de Dom |", e)); };
 if (globalThis.game?.ready) { reglagesFoundry(); demarrer(); } else { Hooks.once("init", reglagesFoundry); Hooks.once("ready", demarrer); }
 })();

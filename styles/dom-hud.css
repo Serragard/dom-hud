@@ -248,8 +248,8 @@ body.dom-hud-on #hotbar{visibility:hidden}
 
 /* menu des réactions de Midi-QOL */
 .dom-reac{--ft:"DomHud Alegreya Sans",sans-serif}
-.application.dom-reac{--ink:#e6dfd0;--mut:#b9b09f;width:min(400px,calc(100vw - 16px))!important;max-width:none;background-color:var(--col);background-image:var(--tx);background-blend-mode:multiply;color:var(--ink);border:12px solid var(--or);border-image:var(--cad) 30/12px;border-radius:0;box-shadow:0 10px 30px #000d;font:500 16px/1.25 var(--ft);backdrop-filter:none}
-.application.dom-reac[data-s=noir]{border:solid var(--or);border-width:4px 0;border-image:none}
+:is(.application,.app).dom-reac{--ink:#e6dfd0;--mut:#b9b09f;width:min(400px,calc(100vw - 16px))!important;max-width:none;background-color:var(--col);background-image:var(--tx);background-blend-mode:multiply;color:var(--ink);border:12px solid var(--or);border-image:var(--cad) 30/12px;border-radius:0;box-shadow:0 10px 30px #000d;font:500 16px/1.25 var(--ft);backdrop-filter:none}
+:is(.application,.app).dom-reac[data-s=noir]{border:solid var(--or);border-width:4px 0;border-image:none}
 .dom-reac *{box-sizing:border-box;min-width:0}
 .dom-reac .window-header{height:38px;min-height:0;flex:none;padding:0 6px 0 12px;background:#0006;border:0;border-bottom:1px solid #0008;color:var(--ink);box-shadow:none}
 .dom-reac .window-title,.dom-reac .window-icon{display:none!important}
@@ -298,3 +298,40 @@ body.dom-hud-on #hotbar{visibility:hidden}
 .dom-cible .window-content .form-footer [data-action=roll]{grid-column:1/-1;background:#0009;border-color:var(--or);color:#fff;font-weight:700;font-size:18px}
 .dom-cible .window-content .form-footer [data-action=roll]:hover{background:#000c}
 .dom-cible button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+/* fenêtres de demande : sorts, jets, questions */
+:is(.application,.app).dom-reac.dom-fen{width:fit-content!important;min-width:min(380px,calc(100vw - 16px));max-width:min(520px,calc(100vw - 16px));height:auto!important;min-height:0;background-color:var(--col)!important;background-blend-mode:multiply!important}
+.dom-fen .window-header{height:auto;min-height:38px;display:flex;flex-flow:row wrap;align-items:center;padding:7px 6px 7px 12px;gap:0 6px}
+.dom-fen .window-header>*{position:static}
+.dom-fen .dr-t{font-size:22px;line-height:1.1;overflow-wrap:anywhere}
+.dom-fen .window-subtitle{order:9;flex:0 0 100%;margin:0;padding:0;text-align:left;font:500 16px/1.2 var(--ft);color:var(--mut);border:0;text-shadow:none}
+.dom-fen.activity-usage .window-subtitle{display:none}
+.dom-fen .window-header a.header-button{color:var(--ink);font-size:0;margin:0 6px;background:none;border:0;box-shadow:none}
+.dom-fen .window-header a.header-button i{font-size:16px}
+.dom-fen .window-content{display:flex;flex-direction:column;gap:10px;overflow:auto;max-height:min(600px,78vh);background-image:none}
+.dom-fen .window-content :is(h1,h2,h3,h4,p,label,legend,span,li,div){color:inherit;text-shadow:none}
+.dom-fen .window-content section:empty{display:none}
+.dom-fen .window-content section>fieldset{margin:0}
+.dom-fen .window-content p{margin:0 0 6px;line-height:1.3}
+.dom-fen .window-content fieldset{margin:0;padding:6px 10px 10px;border:1px solid #000;background:#0005;box-shadow:inset 0 0 0 1px #ffffff10;border-radius:0}
+.dom-fen .window-content legend{padding:0 6px;font:400 17px/1 var(--f);color:var(--or);filter:brightness(1.25);text-transform:none}
+.dom-fen .window-content label{font:700 16px/1.25 var(--ft)}
+.dom-fen .window-content .hint{color:var(--mut);font:500 15px/1.25 var(--ft)}
+.dom-fen .window-content :is(select,input[type=text],input[type=number],textarea){background:#0008;color:#fff;border:1px solid #000;box-shadow:0 0 0 1px #ffffff1c;border-radius:0;font:500 16px/1.2 var(--ft);min-height:32px}
+.dom-fen .window-content select option{background:#1c1916;color:#e6dfd0}
+.dom-fen .window-content input::placeholder{color:var(--mut)}
+.dom-fen .window-content :is(select,input):focus-visible{outline:2px solid var(--or);outline-offset:1px}
+.dom-fen .formulas{font:500 17px/1.3 var(--ft)}
+.dom-fen .window-content button:not(.dom-nu){min-height:38px;padding:7px 10px;background:#0007;color:var(--ink);border:1px solid #000;box-shadow:inset 0 0 0 1px #ffffff14;border-radius:0;font:700 16px/1.2 var(--ft);text-transform:none;text-shadow:none;letter-spacing:0;cursor:pointer}
+.dom-fen .window-content button:not(.dom-nu):hover{background:#000b;color:#fff;box-shadow:inset 0 0 0 1px var(--or)}
+.dom-fen .window-content button:is([autofocus],[data-action=use],[data-action=normal],.default){border-color:var(--or);background:#0009;color:#fff}
+.dom-fen .window-content button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.dom-fen :is(.form-footer,.dialog-buttons){display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;border:0}
+.dom-fen :is(.form-footer,.dialog-buttons)>button{flex:1 1 0;margin:0;width:auto;text-align:center}
+.dom-fen .form-footer:empty{display:none}
+.dom-fen .cpr-dialog{padding:0;margin:0;color:inherit;background:none}
+.dom-fen .cpr-dialog .form-group{margin:0}
+.dom-fen .cpr-dialog .flex-col{display:grid;gap:6px;width:100%}
+.dom-fen .cpr-dialog .flex-col>button{width:100%;margin:0}
+.dom-fen .cpr-dialog button img{border:1px solid #000;border-radius:0}
+.dom-fen .cpr-dialog button p{margin:0}
+.dom-fen .dialog-buttons button.dialog-button{display:flex;align-items:center;justify-content:center;gap:8px}
