@@ -386,15 +386,17 @@ const conflits = (a, it) => {
 const liste = L => L.map(i => i.name).join(L.length > 2 ? ", " : " et ");
 const equiper = async (e, ev) => {
   const it = e.src?.lie ? e.src.o : e.it, a = it.parent, c = conflits(a, it); dernier = { a, t: Date.now() };
+  const enCombat = !!game.combat?.started && game.combat.combatants.some(x => x.actor?.uuid === a.uuid), cout = enCombat && genreObjet(it)?.k === "arme" && game.settings.get(ID, "armeBonus"), prise = cout && depense.get(a.uuid)?.has("bonus");
   const B = c.choix.map((L, j) => ({ action: `r${j}`, label: `À la place de ${liste(L)}`, default: !j }));
   B.push({ action: "plus", label: !c.deja.length ? "Équiper" : c.ok ? "Les deux, un dans chaque main" : "Équiper sans rien ranger", default: !B.length }, { action: "sans", label: "Utiliser sans équiper" }, { action: "non", label: "Annuler" });
   const r = await foundry.applications.api.DialogV2.wait({ classes: ["dom-equip"], window: { title: "Équiper" }, position: { width: 420 }, rejectClose: false, buttons: B,
-    content: `<p><strong>${esc(it.name)}</strong> est dans ton sac.</p>${c.deja.length ? `<p>Tu as déjà ${c.ou} : <strong>${esc(liste(c.deja))}</strong>.</p>` : ""}${e.sac.harm ? "<p>Il faudra aussi l’harmoniser pendant un repos court.</p>" : ""}` });
+    content: `<p><strong>${esc(it.name)}</strong> est dans ton sac.</p>${c.deja.length ? `<p>Tu as déjà ${c.ou} : <strong>${esc(liste(c.deja))}</strong>.</p>` : ""}${e.sac.harm ? "<p>Il faudra aussi l’harmoniser pendant un repos court.</p>" : ""}${cout ? `<p>${prise ? "<strong>Ton action bonus est déjà utilisée ce tour-ci.</strong>" : "Équiper une arme prend ton <strong>action bonus</strong>."}</p>` : ""}` });
   if (r === "sans") return e.it.use({ event: ev, legacy: false });
   if (!r || r === "non") return;
   const L = r === "plus" ? [] : c.choix[Number(r.slice(1))] ?? [];
   await a.updateEmbeddedDocuments("Item", [{ _id: it.id, "system.equipped": true }, ...L.map(i => ({ _id: i.id, "system.equipped": false }))]);
-  ui.notifications.info(`${it.name} : équipé.${L.length ? ` Rangé dans le sac : ${liste(L)}.` : ""}`);
+  if (cout) { if (!depense.has(a.uuid)) depense.set(a.uuid, new Set()); depense.get(a.uuid).add("bonus"); maj(); }
+  ui.notifications.info(`${it.name} : équipé.${L.length ? ` Rangé dans le sac : ${liste(L)}.` : ""}${cout ? " Action bonus utilisée." : ""}`);
 };
 
 /* ---------- gestes ---------- */
@@ -625,10 +627,11 @@ const reglagesFoundry = () => {
   game.settings.register(ID, "replier", { name: "Replier les longs textes du chat", hint: "Les descriptions de plus de 800 caractères arrivent fermées. Clique sur le titre de la carte pour lire le texte.", scope: "client", config: true, type: Boolean, default: true, onChange: () => ui.chat?.render() });
   game.settings.register(ID, "ciblesPosees", { scope: "client", config: false, type: Boolean, default: false });
   game.settings.register(ID, "police", { name: "Police du HUD", scope: "client", config: false, type: String, default: "", onChange: maj });
+  game.settings.register(ID, "armeBonus", { name: "Équiper une arme prend une action bonus", hint: "En combat, le HUD marque l’action bonus comme utilisée quand un joueur équipe une arme.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "motifMonstres", { scope: "client", config: false, type: String, default: "", onChange: maj });
   game.settings.register(ID, "couleurMonstres", { name: "Couleur du fond des monstres", hint: "Vide : noir.", scope: "client", config: false, type: String, default: "", onChange: maj });
 };
-globalThis.DomHud = { version: "1.0.11", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
+globalThis.DomHud = { version: "1.0.12", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
 const demarrer = () => { if (game.system.id !== "dnd5e") return; brancher(); ecouter(); choisir(); chargerCommunes().catch(e => console.warn("HUD de Dom |", e)); nomsDegats(); retenirAnimations(); Hooks.once("aa.initialize", retenirAnimations); activerCibles().catch(e => console.warn("HUD de Dom |", e)); };
 if (globalThis.game?.ready) { reglagesFoundry(); demarrer(); } else { Hooks.once("init", reglagesFoundry); Hooks.once("ready", demarrer); }
 })();
