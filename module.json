@@ -1,0 +1,37 @@
+{
+  "id": "dom-hud",
+  "title": "HUD de Dom",
+  "description": "Barre de combat pour D&D 5e : elle apparaît quand on clique sur un jeton et lit la fiche en direct.",
+  "version": "1.0.1",
+  "authors": [
+    {
+      "name": "Dom"
+    }
+  ],
+  "compatibility": {
+    "minimum": "13",
+    "verified": "13"
+  },
+  "relationships": {
+    "systems": [
+      {
+        "id": "dnd5e",
+        "type": "system",
+        "compatibility": {
+          "minimum": "5.0.0"
+        }
+      }
+    ]
+  },
+  "scripts": [
+    "scripts/dom-hud.js"
+  ],
+  "styles": [
+    "styles/dom-hud.css"
+  ],
+  "url": "https://github.com/Serragard/dom-hud",
+  "manifest": "https://raw.githubusercontent.com/Serragard/dom-hud/main/module.json",
+  "download": "https://github.com/Serragard/dom-hud/raw/main/dom-hud.zip",
+  "readme": "https://github.com/Serragard/dom-hud#readme",
+  "license": "LICENSE"
+}

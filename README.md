@@ -1,0 +1,36 @@
+# HUD de Dom
+
+Barre de combat pour Foundry VTT (version 13 et plus) et D&D 5e. Elle apparaît quand on clique sur un jeton et lit la fiche en direct.
+
+## Installation
+
+Dans Foundry : **Add-on Modules → Install Module**, puis coller ce lien dans **Manifest URL** :
+
+```
+https://raw.githubusercontent.com/Serragard/dom-hud/main/module.json
+```
+
+Ensuite, activer **HUD de Dom** dans **Manage Modules**. Désactiver les autres barres du même genre (BG3 Inspired Hotbar, Token Action HUD, Argon).
+
+## Pour les joueurs
+
+- **Clique sur ton jeton** pour ouvrir ton HUD, à côté pour le fermer.
+- **Onglets** : Ma barre, Sorts, Armes, Capacités, Potions, Parchemins, Objets, Jets.
+- **Signets I, II, III…** : les sorts de ce niveau et les emplacements qui restent.
+- **Survole une icône** pour lire la fiche. La molette fait défiler un texte long.
+- **Ma barre** : glisse une icône sur l'onglet pour l'ajouter, clic droit pour l'enlever, **Remplir** pour la refaire d'un coup.
+- **Portrait** : ouvre la feuille. À 0 PV, il lance la Death Save.
+- **✕ à côté d'un sort** : arrête la concentration.
+- **Roue dentée** : couleur du fond, police et taille.
+
+## Pour le MJ
+
+Un clic sur un monstre ouvre sa fiche en noir. Clique sur une caractéristique pour un test, sur le bouclier pour une sauvegarde, et sur une action pour la lancer.
+
+## Bon à savoir
+
+- Les jets, les dégâts et la concentration restent gérés par D&D 5e et Midi-QOL.
+- Les actions de base (Grapple, Dodge, etc.) viennent de la fiche, ou de Chris's Premades s'il est actif.
+- Testé avec Foundry 13.351 et D&D 5e 5.3.3. Pas encore testé en version 14.
+
+Licence MIT. Idée des actions de base : [BG3 Inspired Hotbar](https://github.com/BragginRites/bg3-inspired-hotbar) (MIT).
