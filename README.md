@@ -18,7 +18,7 @@ Ensuite, activer **HUD de Dom** dans **Manage Modules**. Désactiver les autres 
 - **Onglets** : Ma barre, Sorts, Armes, Capacités, Potions, Parchemins, Objets, Jets.
 - **Signets I, II, III…** : les sorts de ce niveau et les emplacements qui restent.
 - **Survole une icône** pour lire la fiche. La molette fait défiler un texte long.
-- **Ma barre** : glisse une icône sur l'onglet pour l'ajouter, clic droit pour l'enlever, **Remplir** pour la refaire d'un coup.
+- **Ma barre** : vide au départ. Glisse une icône sur l'onglet pour l'ajouter, clic droit pour l'enlever, **Remplir** pour la refaire d'un coup.
 - **Portrait** : ouvre la feuille. À 0 PV, il lance la Death Save.
 - **✕ à côté d'un sort** : arrête la concentration.
 - **Roue dentée** : couleur du fond, police et taille.
