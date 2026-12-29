@@ -243,3 +243,5 @@ body.dom-hud-on #hotbar{visibility:hidden}
 #dom-hud.etroit .bloc>.fi{grid-column:1/-1}
 #dom-hud.etroit .bloc>.ac{min-width:0}
 #dom-hud.etroit .li{max-height:36vh;min-height:0;overflow-y:auto}
+#dom-hud .corps.bloc{width:min(calc(1000px*var(--z,1)*var(--wl,1)),calc(var(--lg) - 132px*var(--z,1) - 10px))}
+@media(max-width:820px){#dom-hud .corps.bloc{width:auto}}

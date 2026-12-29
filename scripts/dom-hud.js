@@ -31,6 +31,7 @@ const drapeau = (a, k) => a.flags?.[ID]?.[k];
 const marquer = (k, v) => actor.update({ [`flags.${ID}.${k}`]: v });
 const pnj = a => a.type === "npc";
 const zoom = () => game.settings.get(ID, "taille");
+const cases = () => game.settings.get(ID, "largeur");
 
 /* ---------- lecture des fiches ---------- */
 const norm = s => String(s ?? "").normalize("NFD").replace(/[^a-zA-Z]/g, "").toLowerCase();
@@ -137,7 +138,7 @@ const barre = D => {
   return ids.map(i => par.get(i) ?? null);
 };
 const ecrireBarre = async (T, plus = {}) => {
-  const ids = T.map(e => e?.it.id ?? "");
+  const ids = Array.from(T, e => e?.it.id ?? "");
   while (ids.length > PAGE && ids.slice(-PAGE).every(i => !i)) ids.splice(-PAGE);
   await actor.update({ [`flags.${ID}`]: { barre: ids, connus: lire(actor).L.map(e => e.it.id), ...plus } });
 };
@@ -193,14 +194,14 @@ const boutons = () => {
   const c = combattant(), monTour = c && game.combat.combatant?.id === c.id;
   return `<div class="dr"><button class="fin g" data-a="fin" ${monTour ? "" : "disabled"} style="${monTour ? "" : "opacity:.45;cursor:default"}" title="${monTour ? "Passer au suivant" : "Ce n'est pas son tour"}">Fin du tour</button>
   ${pnj(actor) ? "" : `<button data-a="rc" title="Repos court" aria-label="Repos court">${ic("campfire")}</button><button data-a="rl" title="Repos long" aria-label="Repos long">${ic("camping-tent")}</button>`}
-  <button class="g" data-a="reg" title="Couleur et taille" aria-label="Couleur et taille">${ic("cog")}</button></div>`;
+  <button class="g" data-a="reg" title="Apparence" aria-label="Apparence">${ic("cog")}</button></div>`;
 };
 const largeur = () => { const s = ui.sidebar?.element, r = (s?.[0] ?? s)?.getBoundingClientRect?.(); return r && r.width && r.left > innerWidth / 2 ? r.left : innerWidth; };
 const vueJoueur = c => {
   const { D, v } = c, z = zoom(), petit = innerWidth <= 820, u = (petit ? 40 : 44) * z + 4, zt = Math.max(.8, z);
-  const n = Math.clamp(Math.floor((largeur() - 16 - (petit ? 46 : 132 * z + 10 + 62 + 12 + 82 * zt)) / u), 5, 14), r = n < 9 ? 3 : 2, per = n * r;
+  const n = Math.clamp(Math.floor((largeur() - 16 - (petit ? 46 : 132 * z + 10 + 62 + 12 + 82 * zt)) / u), 5, cases()), r = n < 9 ? 3 : 2, per = n * r;
   let L = [];
-  if (v.tab === "x") { L = barre(D).map((e, j) => ({ e, j })); let d = L.length; while (d && !L[d - 1].e) d--; L = L.slice(0, Math.max(per, Math.ceil(d / per) * per)); }
+  if (v.tab === "x") { L = barre(D).map((e, j) => ({ e, j })); let d = L.length; while (d && !L[d - 1].e) d--; const t = Math.max(per, Math.ceil(d / per) * per); while (L.length < t) L.push({ e: null, j: L.length }); L = L.slice(0, t); }
   else if (v.tab !== "j") L = D.L.filter(e => v.tab === "s" ? e.g === "s" && (v.lv == null || e.l === v.lv) && (v.tous || !e.np) : e.g === v.tab).map(e => ({ e }));
   const np = v.tab === "j" ? 2 : Math.max(1, Math.ceil(L.length / per)), fl = fleches(v, np), V = L.slice(v.pg * per, v.pg * per + per);
   const sig = (a, t) => `<button class="bk mat" data-a="${a}">${t}</button>`;
@@ -246,7 +247,7 @@ const vueMonstre = c => {
   <div class="ab cache">${["str", "dex", "con", "int", "wis", "cha"].filter(k => A[k]).map(k => { const n = (K.abilities[k]?.abbreviation ?? k).toUpperCase(); return `<div><b>${n}</b><button data-jet="test" data-k="${k}" title="Test de ${n}">${A[k].value} (${sg(A[k].mod)})</button><button class="${A[k].proficient ? "pro" : ""}" data-jet="save" data-k="${k}" title="Sauvegarde de ${n}">${ic("bordered-shield")}${sg(sv(A[k]))}</button></div>`; }).join("")}</div><hr class="cache">
   <div class="cache">${lignes.map(([a, b]) => `<p><b>${a}</b> ${b}</p>`).join("")}${cr != null ? `<p><b>CR</b> ${{ 0.125: "1/8", 0.25: "1/4", 0.5: "1/2" }[cr] ?? cr}</p>` : ""}</div></div>
   <div class="ac"><div class="ong"><button class="on">${v.tab === "x" ? "Actions" : v.tab === "t" ? "Traits" : v.tab === "g" ? (lgd.some(e => e.t !== "lair") ? `Actions légendaires${rl != null ? ` : ${rl} sur ${s.resources.legact.max}` : ""}` : "Actions de repaire") : v.lv ? `Sorts de niveau ${RO[v.lv]}` : "Cantrips"}</button><span class="outils">${fl}</span></div>
-  <div class="li" style="${V.length < 5 ? "--lc:1" : ""}">${V.map(e => `<button data-i="${e.it.id}" ${e.act ? `data-act="${e.act}"` : ""} class="${vide(e, c.S, c.P) || (v.fil && !e.leg && e.t !== v.fil) || (e.cout && rl != null && e.cout > rl) ? "off" : ""}"><span class="c ${TT(e)}">${img(e)}<s></s></span><span><strong>${esc(e.nom ?? e.it.name)}${e.cout > 1 ? ` (coûte ${e.cout})` : e.t === "lair" ? " (repaire)" : e.t === "mythic" ? " (mythique)" : ""}${recharge(e.it)}${e.r != null ? ` [${e.r}]` : ""}.</strong> ${esc(resume(e))}${e.k ? " <em>Concentration.</em>" : ""}</span></button>`).join("")}</div>
+  <div class="li" style="${V.length < 5 ? "--lc:1" : cases() > 18 && largeur() > 180 + 1280 * Math.max(.8, zoom()) ? "--lc:3" : ""}">${V.map(e => `<button data-i="${e.it.id}" ${e.act ? `data-act="${e.act}"` : ""} class="${vide(e, c.S, c.P) || (v.fil && !e.leg && e.t !== v.fil) || (e.cout && rl != null && e.cout > rl) ? "off" : ""}"><span class="c ${TT(e)}">${img(e)}<s></s></span><span><strong>${esc(e.nom ?? e.it.name)}${e.cout > 1 ? ` (coûte ${e.cout})` : e.t === "lair" ? " (repaire)" : e.t === "mythic" ? " (mythique)" : ""}${recharge(e.it)}${e.r != null ? ` [${e.r}]` : ""}.</strong> ${esc(resume(e))}${e.k ? " <em>Concentration.</em>" : ""}</span></button>`).join("")}</div>
   <div class="bas">${D.base.map(e => cell(e, c)).join("")}${eco(v)}</div></div>${boutons()}</div>${reglages(D)}</div>`;
 };
 const sombre = h => { let c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const l = .3 * c[0] + .59 * c[1] + .11 * c[2]; if (l > 88) c = c.map(v => v * 88 / l); return `rgb(${c.map(Math.round)})`; };
@@ -255,11 +256,11 @@ const couleur = () => (pnj(actor) ? game.settings.get(ID, "couleurMonstres") : d
 const reglages = D => {
   const base = STYLES[styleDe(actor)], c = couleur();
   if (panneau === "auto") { const k = drapeau(actor, "auto") ?? DEFAUT_AUTO; return `<div class="reg"><span>Remplir ma barre avec</span><div class="cho">${AUTO.filter(([, , f]) => D.L.some(f)).map(([id, n, f]) => `<label><input type="checkbox" data-au="${id}" ${k[id] ? "checked" : ""}>${n} <small>${D.L.filter(f).length}</small></label>`).join("")}</div><label style="display:flex;gap:7px;align-items:center"><input type="checkbox" data-nv ${drapeau(actor, "nouveautes") === true ? "checked" : ""} style="width:18px;height:18px;margin:0">Ajouter les nouveautés</label><div class="bt"><button data-a="remplir">Remplir</button><button data-a="vider">Vider</button><button data-a="annuler" ${avant?.id === actor.uuid ? "" : "disabled"}>Annuler</button></div></div>`; }
-  if (panneau === "reg") return `<div class="reg"><span>Couleur du fond</span><div class="cou">${FOND.map(([n, x]) => `<button data-c="${x}" title="${n}" aria-label="${n}" class="mat ${c === x ? "on" : ""}" style="--col:${x || base}"></button>`).join("")}</div><label>Autre couleur<input data-coul type="color" value="${c || base}"></label><label>Police<select data-police><option value="">Originale</option>${polices().map(f => `<option value="${esc(f)}" style="font-family:'${esc(f)}'" ${f === game.settings.get(ID, "police") ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label><label><span>Taille : <span class="zv">${Math.round(zoom() * 100)} %</span></span><input data-taille type="range" min="0.7" max="1.6" step="0.05" value="${zoom()}"></label></div>`;
+  if (panneau === "reg") return `<div class="reg"><span>Couleur du fond</span><div class="cou">${FOND.map(([n, x]) => `<button data-c="${x}" title="${n}" aria-label="${n}" class="mat ${c === x ? "on" : ""}" style="--col:${x || base}"></button>`).join("")}</div><label>Autre couleur<input data-coul type="color" value="${c || base}"></label><label>Police<select data-police><option value="">Originale</option>${polices().map(f => `<option value="${esc(f)}" style="font-family:'${esc(f)}'" ${f === game.settings.get(ID, "police") ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label><label><span>Taille : <span class="zv">${Math.round(zoom() * 100)} %</span></span><input data-taille type="range" min="0.7" max="1.6" step="0.05" value="${zoom()}"></label><label><span>Largeur : <span class="lv">${cases()} cases</span></span><input data-large type="range" min="13" max="30" step="1" value="${cases()}"></label></div>`;
   return "";
 };
 const polices = () => { const F = foundry.applications?.settings?.menus?.FontConfig ?? globalThis.FontConfig; try { return Object.keys(F.getAvailableFontChoices()).filter(f => !/awesome|modesto-?icon/i.test(f)).sort(); } catch { return Object.keys(CONFIG.fontDefinitions ?? {}).sort(); } };
-const poser = () => { const f = game.settings.get(ID, "police"); for (const k of ["--f", "--ft"]) f ? el.style.setProperty(k, `"${f}", sans-serif`) : el.style.removeProperty(k);  el.classList.toggle("etroit", pnj(actor) && innerWidth > 820 && largeur() < 166 + 740 * Math.max(.8, zoom())); el.style.setProperty("--z", zoom()); el.style.setProperty("--zt", Math.max(.8, zoom())); el.style.setProperty("--lg", `${largeur() - 24}px`); el.style.setProperty("--cx", `${Math.round(largeur() / 2)}px`); };
+const poser = () => { const f = game.settings.get(ID, "police"); for (const k of ["--f", "--ft"]) f ? el.style.setProperty(k, `"${f}", sans-serif`) : el.style.removeProperty(k);  el.classList.toggle("etroit", pnj(actor) && innerWidth > 820 && largeur() < 166 + 740 * Math.max(.8, zoom())); el.style.setProperty("--wl", cases() / 14); el.style.setProperty("--z", zoom()); el.style.setProperty("--zt", Math.max(.8, zoom())); el.style.setProperty("--lg", `${largeur() - 24}px`); el.style.setProperty("--cx", `${Math.round(largeur() / 2)}px`); };
 const dessiner = () => {
   minuterie = 0;
   if (!el) return;
@@ -381,10 +382,11 @@ const brancher = () => {
   el.addEventListener("pointerout", e => { const b = e.target.closest("[data-ef],[data-conc]"); if (b && !b.contains(e.relatedTarget)) cacherFiche(); });
   el.addEventListener("pointerout", e => { const c = e.target.closest("[data-i]"); if (c && !c.contains(e.relatedTarget)) cacherFiche(); });
   el.addEventListener("wheel", e => { const tx = tip.querySelector(".tx"); if (tip.hidden || !tx || tx.scrollHeight <= tx.clientHeight) return; tx.scrollTop += e.deltaY * .5; tx.classList.toggle("long", tx.scrollTop + tx.clientHeight < tx.scrollHeight - 4); }, { passive: true });
-  el.addEventListener("input", e => { const t = e.target; if ("taille" in t.dataset) { el.querySelector(".zv").textContent = `${Math.round(t.value * 100)} %`; } if ("coul" in t.dataset) el.style.setProperty("--col", sombre(t.value)); });
+  el.addEventListener("input", e => { const t = e.target; if ("taille" in t.dataset) { el.querySelector(".zv").textContent = `${Math.round(t.value * 100)} %`; } if ("large" in t.dataset) el.querySelector(".lv").textContent = `${t.value} cases`; if ("coul" in t.dataset) el.style.setProperty("--col", sombre(t.value)); });
   el.addEventListener("change", async e => {
     const t = e.target;
     if ("taille" in t.dataset) await game.settings.set(ID, "taille", Number(t.value));
+    if ("large" in t.dataset) await game.settings.set(ID, "largeur", Number(t.value));
     if ("coul" in t.dataset) await mettreCouleur(t.value);
     if ("police" in t.dataset) await game.settings.set(ID, "police", t.value);
     if (t.dataset.au) await marquer("auto", { ...DEFAUT_AUTO, ...(drapeau(actor, "auto") ?? {}), [t.dataset.au]: t.checked ? 1 : 0 });
@@ -425,10 +427,11 @@ const ecouter = () => {
 };
 const reglagesFoundry = () => {
   game.settings.register(ID, "taille", { name: "Taille du HUD", scope: "client", config: true, type: new foundry.data.fields.NumberField({ required: true, min: .7, max: 1.6, step: .05, initial: 1 }), onChange: maj });
+  game.settings.register(ID, "largeur", { name: "Largeur du HUD", hint: "Nombre maximal de cases par rangée.", scope: "client", config: true, type: new foundry.data.fields.NumberField({ required: true, integer: true, min: 13, max: 30, step: 1, initial: 14 }), onChange: maj });
   game.settings.register(ID, "police", { name: "Police du HUD", scope: "client", config: false, type: String, default: "", onChange: maj });
   game.settings.register(ID, "couleurMonstres", { name: "Couleur du fond des monstres", hint: "Vide : noir.", scope: "client", config: false, type: String, default: "", onChange: maj });
 };
-globalThis.DomHud = { version: "1.0.5", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
+globalThis.DomHud = { version: "1.0.6", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
 const demarrer = () => { if (game.system.id !== "dnd5e") return; brancher(); ecouter(); choisir(); chargerCommunes().catch(e => console.warn("HUD de Dom |", e)); };
 if (globalThis.game?.ready) { reglagesFoundry(); demarrer(); } else { Hooks.once("init", reglagesFoundry); Hooks.once("ready", demarrer); }
 })();
