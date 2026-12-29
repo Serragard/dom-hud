@@ -81,6 +81,8 @@ const lire = a => {
       const p = s.prepared ?? (s.preparation?.prepared ? 1 : 0);
       e.np = !pnj(a) && ["spell", "prepared"].includes(e.m) && !Number(p);
       e.rit = s.properties?.has?.("ritual");
+      e.src = sourceDe(a, it);
+      if (e.src?.lie) { e.r = e.src.c?.v ?? null; e.np = !pnj(a) && !e.src.pret; e.rit = false; }
     } else if (it.type === "weapon") { e.g = pnj(a) ? "c" : "a"; e.np = !pnj(a) && s.equipped === false && /^(simple|martial)/.test(s.type?.value ?? ""); }
     else if (it.type === "consumable" && s.type?.value === "potion") e.g = "p";
     else if (it.type === "consumable" && s.type?.value === "scroll") e.g = "pa";
@@ -90,10 +92,23 @@ const lire = a => {
     L.push(e);
   }
   // un cantrip en double et non préparé ne sert à rien : on garde seulement le bon
-  for (const e of L) if (e.g === "s" && !e.l && e.np && !L.some(x => x !== e && x.g === "s" && !x.np && x.it.name === e.it.name)) e.np = false;
+  for (const e of L) if (e.g === "s" && !e.l && e.np && !e.src?.lie && !L.some(x => x !== e && x.g === "s" && !x.np && x.it.name === e.it.name)) e.np = false;
   for (const { d, n } of communes) if (!base.has(n)) { const acts = activites(d); base.set(n, { it: d, acts, g: "b", t: temps(d, acts), r: null, pack: true }); }
   const tri = (x, y) => (x.l ?? 0) - (y.l ?? 0) || (x.np ? 1 : 0) - (y.np ? 1 : 0) || (x.it.sort ?? 0) - (y.it.sort ?? 0) || x.it.name.localeCompare(y.it.name);
   return { L: L.sort(tri), base: BASE.map(k => base.get(k)).filter(Boolean), traits };
+};
+// sort qui vient d'un objet magique : l'objet, les charges qui restent et quand elles reviennent
+const RECUP = { lr: "repos long", sr: "repos court", day: "chaque jour", dawn: "à l’aube", dusk: "au crépuscule", initiative: "à l’initiative", turn: "chaque tour", round: "chaque round" };
+const sourceDe = (a, it) => {
+  const la = it.system.linkedActivity;
+  if (!la?.item) { const n = it.name.match(/^(.+?)\s*:\s/)?.[1], o = n && a.items.find(i => !["spell", "feat", "class", "subclass", "race", "background"].includes(i.type) && i.name.startsWith(n)); return o ? { o } : null; }
+  const o = la.item, os = o.system, C = [], ajout = (u, c) => { if (Number(u?.max)) C.push({ v: Math.floor(Number(u.value ?? 0) / (Number(c) || 1)), m: Math.floor(Number(u.max) / (Number(c) || 1)), p: RECUP[u.recovery?.[0]?.period] }); };
+  for (const t of la.consumption?.targets ?? []) {
+    if (t.type === "activityUses") ajout(la.uses, t.value);
+    else if (t.type === "itemUses") ajout((t.target && a.items.get(t.target) || o).system.uses, t.value);
+  }
+  if (!C.length) ajout(la.uses, 1);
+  return { o, lie: true, pret: os.equipped !== false && !(os.attunement === "required" && !os.attuned), c: C.sort((x, y) => x.v - y.v)[0] ?? null };
 };
 // actions légendaires, mythiques et de repaire : une ligne par capacité, avec son coût
 const LEG = { legendary: "légendaire", mythic: "mythique", lair: "repaire" };
@@ -117,6 +132,7 @@ const ressources = (a, D) => {
 };
 const vide = (e, S, P) => {
   if (e.r === 0) return true;
+  if (e.src?.lie) return false;
   if (e.g === "s" && e.l && ["spell", "prepared", "pact"].includes(e.m) && !(e.rit && e.np)) {
     if (!Object.keys(S).length && !P) return false;
     return !Object.entries(S).some(([n, [v]]) => Number(n) >= e.l && v > 0) && !(P && P[0] > 0 && P[2] >= e.l);
@@ -149,7 +165,7 @@ const img = e => `<img src="${esc(e.it.img)}" alt="" draggable="false" loading="
 const cell = (e, c, x = "") => {
   const n = e.r != null ? e.r : e.l ? RO[e.l] : "";
   const off = vide(e, c.S, c.P) || (c.v.fil && e.t !== c.v.fil), u = utilise(e.t);
-  return `<button class="c ${TT(e)} ${off ? "off" : u ? "usg" : ""} ${e.np ? "np" : ""}" ${x} data-i="${e.it.id}" aria-label="${esc(e.it.name)}">${img(e)}${e.k ? `<em>${ic("concentration-orb")}</em>` : ""}${n !== "" && !(e.r === 1 && ["p", "pa", "o"].includes(e.g)) ? `<b>${n}</b>` : ""}<s></s></button>`;
+  return `<button class="c ${TT(e)} ${off ? "off" : u ? "usg" : ""} ${e.np ? "np" : ""}" ${x} data-i="${e.it.id}" aria-label="${esc(e.it.name)}${e.src ? `, ${esc(e.src.o.name)}` : ""}">${img(e)}${e.src ? `<i class="src"><img src="${esc(e.src.o.img)}" alt="" draggable="false"></i>` : ""}${e.k ? `<em>${ic("concentration-orb")}</em>` : ""}${n !== "" && !(e.r === 1 && ["p", "pa", "o"].includes(e.g)) ? `<b${e.src && e.r != null ? ` class="ch"` : ""}>${n}</b>` : ""}<s></s></button>`;
 };
 const pp = (m, k) => m > 10 ? `<span>${k} / ${m}</span>` : `<span class="pp">${Array.from({ length: m }, (_, j) => `<i class="${j < k ? "on" : ""}"></i>`).join("")}</span>`;
 const concentres = () => [...(actor.concentration?.effects ?? [])].map(e => {
@@ -297,8 +313,12 @@ const montrerFiche = async (cible, e) => {
       const d = lb.duration || ""; if (d) L.push(["Durée", (e.k && !/concentration/i.test(d) ? "Concentration, " : "") + d]);
     } else if (it.type === "weapon" || a?.type === "attack") { const r = resume(e); if (r) L.push(["Attaque", r]); }
   }
+  if (e.src) {
+    L.unshift(["Vient de", e.src.o.name]); const c = e.src.c;
+    if (c) L.splice(1, 0, [c.m > 1 ? "Charges" : "Charge", `${c.v} sur ${c.m}${c.p ? `, revient : ${c.p}` : ""}`]);
+  }
   const sous = e.g === "s" ? `${e.l ? `Niveau ${e.l}, ` : ""}${CONFIG.DND5E.spellSchools[s.school]?.label ?? ""}${e.l ? "" : " cantrip"}${e.rit ? " (rituel)" : ""}` : cache ? "Objet non identifié" : [CONFIG.Item.typeLabels?.[it.type] ? game.i18n.localize(CONFIG.Item.typeLabels[it.type]) : "", CONFIG.DND5E.itemRarity?.[s.rarity]].filter(Boolean).join(", ");
-  tip.innerHTML = `<div class="te"><div><h4>${esc(it.name)}</h4><i>${esc(sous)}</i></div>${img(e)}</div><hr>${L.map(([l, v]) => `<p><b>${l} :</b> ${esc(v)}</p>`).join("")}<div class="tx"></div>${e.np ? `<p class="al">${it.type === "weapon" ? "Pas équipé" : e.rit ? "Pas préparé, possible en rituel" : "Pas préparé"}</p>` : ""}`;
+  tip.innerHTML = `<div class="te"><div><h4>${esc(it.name)}</h4><i>${esc(sous)}</i></div>${img(e)}</div><hr>${L.map(([l, v]) => `<p><b>${l} :</b> ${esc(v)}</p>`).join("")}<div class="tx"></div>${e.np ? `<p class="al">${e.src?.lie ? "Objet pas équipé ou pas harmonisé" : it.type === "weapon" ? "Pas équipé" : e.rit ? "Pas préparé, possible en rituel" : "Pas préparé"}</p>` : ""}`;
   const placer = () => {
     tip.hidden = false; const r = cible.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, tx = tip.querySelector(".tx");
     tx.classList.toggle("long", tx.scrollHeight > tx.clientHeight + 4 && tx.scrollTop + tx.clientHeight < tx.scrollHeight - 4);
@@ -444,6 +464,16 @@ const habillerReaction = app => {
   const non = document.createElement("button"); non.type = "button"; non.className = "dr-n"; non.textContent = "Ne pas réagir"; non.addEventListener("click", () => app.close()); corps.append(non);
 };
 
+/* ---------- chat : replie seulement les très longues descriptions ---------- */
+const LONG = 800, ouvertes = new Map();
+const replierLongs = (msg, html) => {
+  if (!game.settings.get(ID, "replier")) return;
+  for (const d of html.querySelectorAll?.(".description.collapsible") ?? []) {
+    if (d.textContent.replace(/\s+/g, " ").trim().length <= LONG) continue;
+    d.classList.toggle("collapsed", !ouvertes.get(msg.id));
+    html.addEventListener("click", () => setTimeout(() => ouvertes.set(msg.id, !d.classList.contains("collapsed"))));
+  }
+};
 /* ---------- choix des cibles de Midi-QOL ---------- */
 const habillerCibles = app => {
   const h = app.element, act = app.data?.activity, it = act?.item, a = act?.actor ?? app.data?.actor, form = h?.querySelector('[data-application-part="main"]'); if (!a || !it || !form) return;
@@ -486,7 +516,7 @@ const retenirAnimations = () => {
 /* ---------- toutes les fenêtres de demande (sorts, jets, questions) ---------- */
 let dernier = null;
 const demandeur = app => {
-  let a = null; try { a = app.activity?.actor ?? app.config?.subject?.actor ?? app.config?.subject; } catch { /* fenêtre sans contexte */ }
+  let a = null; try { a = app.activity?.actor ?? app.item?.actor ?? app.config?.subject?.actor ?? app.config?.subject; } catch { /* fenêtre sans contexte */ }
   if (a?.documentName === "Actor") return a;
   if (!game.user.isGM && game.user.character) return game.user.character;
   return dernier && Date.now() - dernier.t < 120000 ? dernier.a : actor;
@@ -529,6 +559,7 @@ const ecouter = () => {
   Hooks.on("renderTargetConfirmationDialog", app => { try { habillerCibles(app); } catch (e) { console.warn("HUD de Dom |", e); } });
   const demande = (app, h) => { try { habillerDemande(app, h); } catch (e) { console.warn("HUD de Dom |", e); } };
   Hooks.on("renderApplicationV2", demande); Hooks.on("renderDialog", demande);
+  Hooks.on("dnd5e.renderChatMessage", replierLongs);
   Hooks.on("dnd5e.preUseActivity", act => { if (act?.actor) dernier = { a: act.actor, t: Date.now() }; });
   Hooks.on("closeReactionDialog", () => cacherFiche());
   Hooks.on("collapseSidebar", () => setTimeout(maj, 260));
@@ -537,11 +568,12 @@ const reglagesFoundry = () => {
   game.settings.register(ID, "taille", { name: "Taille du HUD", scope: "client", config: true, type: new foundry.data.fields.NumberField({ required: true, min: .7, max: 1.6, step: .05, initial: 1 }), onChange: maj });
   game.settings.register(ID, "largeur", { name: "Largeur du HUD", hint: "Nombre maximal de cases par rangée.", scope: "client", config: true, type: new foundry.data.fields.NumberField({ required: true, integer: true, min: 13, max: 30, step: 1, initial: 14 }), onChange: maj });
   game.settings.register(ID, "cibles", { name: "Choix des cibles", hint: "Ouvre la fenêtre de Midi-QOL pour confirmer les cibles d’une zone, ou quand rien n’est ciblé. Chaque joueur peut ensuite la changer dans les réglages de Midi-QOL.", scope: "world", config: true, type: Boolean, default: true, requiresReload: true });
+  game.settings.register(ID, "replier", { name: "Replier les longs textes du chat", hint: "Les descriptions de plus de 800 caractères arrivent fermées. Clique sur le titre de la carte pour lire le texte.", scope: "client", config: true, type: Boolean, default: true, onChange: () => ui.chat?.render() });
   game.settings.register(ID, "ciblesPosees", { scope: "client", config: false, type: Boolean, default: false });
   game.settings.register(ID, "police", { name: "Police du HUD", scope: "client", config: false, type: String, default: "", onChange: maj });
   game.settings.register(ID, "couleurMonstres", { name: "Couleur du fond des monstres", hint: "Vide : noir.", scope: "client", config: false, type: String, default: "", onChange: maj });
 };
-globalThis.DomHud = { version: "1.0.9", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
+globalThis.DomHud = { version: "1.0.10", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
 const demarrer = () => { if (game.system.id !== "dnd5e") return; brancher(); ecouter(); choisir(); chargerCommunes().catch(e => console.warn("HUD de Dom |", e)); nomsDegats(); retenirAnimations(); Hooks.once("aa.initialize", retenirAnimations); activerCibles().catch(e => console.warn("HUD de Dom |", e)); };
 if (globalThis.game?.ready) { reglagesFoundry(); demarrer(); } else { Hooks.once("init", reglagesFoundry); Hooks.once("ready", demarrer); }
 })();

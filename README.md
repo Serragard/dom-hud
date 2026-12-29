@@ -19,6 +19,7 @@ Ensuite, activer **HUD de Dom** dans **Manage Modules**. Désactiver les autres 
 - **Signets I, II, III…** : les sorts de ce niveau et les emplacements qui restent.
 - **Survole une icône** pour lire la fiche. La molette fait défiler un texte long.
 - **Ma barre** : vide au départ. Glisse une icône sur l'onglet pour l'ajouter, clic droit pour l'enlever, **Remplir** pour la refaire d'un coup.
+- **Sorts d'un objet magique** : une petite image de l'objet dans le coin, et le nombre de charges encadré. Survole pour voir le nom de l'objet et quand la charge revient. Ces sorts ne dépensent pas d'emplacement.
 - **Portrait** : ouvre la feuille. À 0 PV, il lance la Death Save.
 - **Légendaires (MJ)** : un onglet pour les monstres qui ont des actions légendaires ou de repaire, avec le coût de chacune et ce qu'il reste.
 - **Montrer une image (MJ)** : clic droit sur le portrait. Après confirmation, tous les joueurs connectés voient l'image en grand, sans le nom.
@@ -26,6 +27,7 @@ Ensuite, activer **HUD de Dom** dans **Manage Modules**. Désactiver les autres 
 - **Réactions** : le menu de Midi-QOL prend le style du HUD. Survole une réaction pour lire sa fiche.
 - **Cibles** : après avoir placé un gabarit, une fenêtre montre qui est touché. **✕** enlève une cible, Shift + clic en ajoute une. Elle s'ouvre aussi quand rien n'est ciblé. L'animation du sort attend « Lancer ».
 - **Fenêtres de demande** : le lancement d'un sort, les jets et les questions prennent aussi le style de ton personnage.
+- **Chat** : les très longues descriptions arrivent repliées. Clique sur le titre de la carte pour les lire. Chaque joueur peut l'enlever dans les réglages du module.
 - **Roue dentée** : couleur du fond, police, taille et largeur (de 13 à 30 cases par rangée, selon la place).
 
 ## Pour le MJ
