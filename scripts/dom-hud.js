@@ -94,6 +94,15 @@ const lire = a => {
   const tri = (x, y) => (x.l ?? 0) - (y.l ?? 0) || (x.np ? 1 : 0) - (y.np ? 1 : 0) || (x.it.sort ?? 0) - (y.it.sort ?? 0) || x.it.name.localeCompare(y.it.name);
   return { L: L.sort(tri), base: BASE.map(k => base.get(k)).filter(Boolean), traits };
 };
+// actions légendaires, mythiques et de repaire : une ligne par capacité, avec son coût
+const LEG = { legendary: "légendaire", mythic: "mythique", lair: "repaire" };
+const legendaires = D => D.L.flatMap(e => Object.keys(LEG).flatMap(t => {
+  const A = e.acts.filter(x => x.activation?.type === t); if (!A.length) return [];
+  const mixte = A.length < e.acts.length, n = e.it.name.replace(/^lair\s*:\s*/i, "");
+  return [{ ...e, acts: A, t, leg: true, act: mixte ? A[0].id : null, nom: mixte && A[0].name && !/^midi/i.test(A[0].name) ? `${n}, ${A[0].name}` : n, cout: t === "lair" ? 0 : Math.max(...A.map(x => Number(x.activation.value) || 1)) }];
+})).sort((x, y) => (x.t === "lair") - (y.t === "lair") || x.cout - y.cout);
+const seulLeg = e => e.g !== "s" && e.acts.length && e.acts.every(x => LEG[x.activation?.type]);
+const reserve = r => Number(r?.max) ? Math.max(0, Number(r.value ?? (r.max - (r.spent ?? 0))) || 0) : null;
 const emplacements = a => {
   const S = {}, sp = a.system.spells ?? {};
   for (const [k, v] of Object.entries(sp)) { const m = k.match(/^spell(\d)$/); if (m && Number(v.max)) S[m[1]] = [Number(v.value) || 0, Number(v.max)]; }
@@ -149,8 +158,9 @@ const concentres = () => [...(actor.concentration?.effects ?? [])].map(e => {
 const signets = (c, outils = "") => {
   const { D, S, P, v } = c, niv = [...new Set([...D.L.filter(e => e.g === "s").map(e => e.l), ...(D.L.some(e => e.g === "s") ? Object.keys(S).map(Number) : [])])].sort((x, y) => x - y);
   const conc = concentres();
-  const leg = pnj(actor) ? [["Actions légendaires", actor.system.resources?.legact, "legact"], ["Résistances légendaires", actor.system.resources?.legres, "legres"]].filter(r => Number(r[1]?.max)) : [];
-  return `<div class="sig">${pnj(actor) ? `<button class="bk mat ${v.tab === "x" ? "on" : ""}" data-g="x">Actions</button>${D.traits.length ? `<button class="bk mat ${v.tab === "t" ? "on" : ""}" data-g="t">Traits</button>` : ""}` : ""}
+  const lg = pnj(actor) ? legendaires(D) : [], la = actor.system.resources?.legact;
+  const leg = pnj(actor) ? [["Actions légendaires", actor.system.resources?.legact, "legact"], ["Résistances légendaires", actor.system.resources?.legres, "legres"]].filter(r => Number(r[1]?.max) && !(lg.length && r[2] === "legact")) : [];
+  return `<div class="sig">${pnj(actor) ? `<button class="bk mat ${v.tab === "x" ? "on" : ""}" data-g="x">Actions</button>${D.traits.length ? `<button class="bk mat ${v.tab === "t" ? "on" : ""}" data-g="t">Traits</button>` : ""}${lg.length ? `<button class="bk mat ${v.tab === "g" ? "on" : ""}" data-g="g" title="${Number(la?.max) ? `Actions légendaires : ${reserve(la)} sur ${la.max}` : "Actions légendaires et de repaire"}">${lg.some(e => e.t !== "lair") ? "Légendaires" : "Repaire"}${Number(la?.max) ? pp(Number(la.max), reserve(la)) : ""}</button>` : ""}` : ""}
   ${niv.map(l => `<button class="bk mat ${v.tab === "s" && v.lv === l ? "on" : ""} ${l && S[l] && !S[l][0] ? "vide" : ""}" data-l="${l}" title="${l ? `Sorts de niveau ${l}${S[l] ? ` : ${S[l][0]} emplacements sur ${S[l][1]}` : ""}` : "Cantrips"}">${RO[l]}${l && S[l] ? pp(S[l][1], S[l][0]) : ""}</button>`).join("")}
   ${P ? `<span class="info" title="Emplacements de pacte, niveau ${P[2]}">Pacte ${RO[P[2]] ?? ""} ${pp(P[1], P[0])}</span>` : ""}
   ${ressources(actor, D).map(r => `<span class="info">${esc(r[0])} ${pp(r[2], r[1])}</span>`).join("")}
@@ -218,8 +228,9 @@ const resume = e => {
 const recharge = it => { const r = it.system.uses?.recovery?.find?.(x => x.period === "recharge"); return r ? ` (${r.formula && r.formula !== "6" ? `${r.formula}-6` : "6"})` : ""; };
 const vueMonstre = c => {
   const { D, v } = c, s = actor.system, K = CONFIG.DND5E, A = s.abilities ?? {}, per = 8;
-  if (!["x", "s", "t"].includes(v.tab)) v.tab = "x";
-  const L = v.tab === "t" ? D.traits : D.L.filter(e => v.tab === "s" ? e.g === "s" && (v.lv == null || e.l === v.lv) : e.g !== "s");
+  const lgd = legendaires(D), rl = reserve(s.resources?.legact);
+  if (!["x", "s", "t", "g"].includes(v.tab) || v.tab === "g" && !lgd.length) v.tab = "x";
+  const L = v.tab === "t" ? D.traits : v.tab === "g" ? lgd : D.L.filter(e => v.tab === "s" ? e.g === "s" && (v.lv == null || e.l === v.lv) : e.g !== "s" && !seulLeg(e));
   const np = Math.max(1, Math.ceil(L.length / per)), fl = fleches(v, np), V = L.slice(v.pg * per, v.pg * per + per);
   const sv = a => typeof a.save === "object" ? a.save?.value ?? 0 : a.save ?? a.mod;
   const mv = s.attributes.movement ?? {}, noms = { walk: "", fly: "vol ", swim: "nage ", climb: "escalade ", burrow: "fouissement " };
@@ -234,8 +245,8 @@ const vueMonstre = c => {
   <p><b>CA</b> ${s.attributes.ac?.value ?? "–"} &nbsp;<b>PV</b> ${s.attributes.hp.max}${s.attributes.hp.formula ? ` (${esc(s.attributes.hp.formula)})` : ""} &nbsp;<b>Vitesse</b> ${vit}</p><hr class="cache">
   <div class="ab cache">${["str", "dex", "con", "int", "wis", "cha"].filter(k => A[k]).map(k => { const n = (K.abilities[k]?.abbreviation ?? k).toUpperCase(); return `<div><b>${n}</b><button data-jet="test" data-k="${k}" title="Test de ${n}">${A[k].value} (${sg(A[k].mod)})</button><button class="${A[k].proficient ? "pro" : ""}" data-jet="save" data-k="${k}" title="Sauvegarde de ${n}">${ic("bordered-shield")}${sg(sv(A[k]))}</button></div>`; }).join("")}</div><hr class="cache">
   <div class="cache">${lignes.map(([a, b]) => `<p><b>${a}</b> ${b}</p>`).join("")}${cr != null ? `<p><b>CR</b> ${{ 0.125: "1/8", 0.25: "1/4", 0.5: "1/2" }[cr] ?? cr}</p>` : ""}</div></div>
-  <div class="ac"><div class="ong"><button class="on">${v.tab === "x" ? "Actions" : v.tab === "t" ? "Traits" : v.lv ? `Sorts de niveau ${RO[v.lv]}` : "Cantrips"}</button><span class="outils">${fl}</span></div>
-  <div class="li" style="${V.length < 5 ? "--lc:1" : ""}">${V.map(e => `<button data-i="${e.it.id}" class="${vide(e, c.S, c.P) || (v.fil && e.t !== v.fil) ? "off" : ""}"><span class="c ${TT(e)}">${img(e)}<s></s></span><span><strong>${esc(e.it.name)}${recharge(e.it)}${e.r != null ? ` [${e.r}]` : ""}.</strong> ${esc(resume(e))}${e.k ? " <em>Concentration.</em>" : ""}</span></button>`).join("")}</div>
+  <div class="ac"><div class="ong"><button class="on">${v.tab === "x" ? "Actions" : v.tab === "t" ? "Traits" : v.tab === "g" ? (lgd.some(e => e.t !== "lair") ? `Actions légendaires${rl != null ? ` : ${rl} sur ${s.resources.legact.max}` : ""}` : "Actions de repaire") : v.lv ? `Sorts de niveau ${RO[v.lv]}` : "Cantrips"}</button><span class="outils">${fl}</span></div>
+  <div class="li" style="${V.length < 5 ? "--lc:1" : ""}">${V.map(e => `<button data-i="${e.it.id}" ${e.act ? `data-act="${e.act}"` : ""} class="${vide(e, c.S, c.P) || (v.fil && !e.leg && e.t !== v.fil) || (e.cout && rl != null && e.cout > rl) ? "off" : ""}"><span class="c ${TT(e)}">${img(e)}<s></s></span><span><strong>${esc(e.nom ?? e.it.name)}${e.cout > 1 ? ` (coûte ${e.cout})` : e.t === "lair" ? " (repaire)" : e.t === "mythic" ? " (mythique)" : ""}${recharge(e.it)}${e.r != null ? ` [${e.r}]` : ""}.</strong> ${esc(resume(e))}${e.k ? " <em>Concentration.</em>" : ""}</span></button>`).join("")}</div>
   <div class="bas">${D.base.map(e => cell(e, c)).join("")}${eco(v)}</div></div>${boutons()}</div>${reglages(D)}</div>`;
 };
 const sombre = h => { let c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const l = .3 * c[0] + .59 * c[1] + .11 * c[2]; if (l > 88) c = c.map(v => v * 88 / l); return `rgb(${c.map(Math.round)})`; };
@@ -346,7 +357,7 @@ const JETS = { test: (k, ev) => actor.rollAbilityCheck({ ability: k, event: ev }
 const clic = async ev => {
   const b = ev.target.closest("button"); if (!b || b.disabled || !actor) return; ev.preventDefault(); ev.stopPropagation();
   const d = b.dataset, v = vue();
-  if (d.i) { const e = trouver(d.i); cacherFiche(); if (e?.g === "t") return e.it.displayCard?.() ?? e.it.use({ event: ev }); if (e?.pack) { const [n] = await actor.createEmbeddedDocuments("Item", [game.items.fromCompendium(e.it)]); return n?.use({ event: ev, legacy: false }); } return e?.it.use({ event: ev, legacy: false }); }
+  if (d.i) { const e = trouver(d.i); cacherFiche(); if (d.act) return e?.acts.find(x => x.id === d.act)?.use({ event: ev }); if (e?.g === "t") return e.it.displayCard?.() ?? e.it.use({ event: ev }); if (e?.pack) { const [n] = await actor.createEmbeddedDocuments("Item", [game.items.fromCompendium(e.it)]); return n?.use({ event: ev, legacy: false }); } return e?.it.use({ event: ev, legacy: false }); }
   if (d.jet) return JETS[d.jet](d.k, ev);
   if (d.g) { v.tab = d.g; v.lv = null; v.pg = 0; }
   if (d.l) { v.tab = "s"; v.lv = Number(d.l); v.pg = 0; }
@@ -417,7 +428,7 @@ const reglagesFoundry = () => {
   game.settings.register(ID, "police", { name: "Police du HUD", scope: "client", config: false, type: String, default: "", onChange: maj });
   game.settings.register(ID, "couleurMonstres", { name: "Couleur du fond des monstres", hint: "Vide : noir.", scope: "client", config: false, type: String, default: "", onChange: maj });
 };
-globalThis.DomHud = { version: "1.0.4", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
+globalThis.DomHud = { version: "1.0.5", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
 const demarrer = () => { if (game.system.id !== "dnd5e") return; brancher(); ecouter(); choisir(); chargerCommunes().catch(e => console.warn("HUD de Dom |", e)); };
 if (globalThis.game?.ready) { reglagesFoundry(); demarrer(); } else { Hooks.once("init", reglagesFoundry); Hooks.once("ready", demarrer); }
 })();
