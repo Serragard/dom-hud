@@ -1,0 +1,423 @@
+/* HUD de Dom. Barre de combat pour Foundry VTT (v13+) et D&D 5e (5.x).
+ * Lit les fiches en direct. Les jets, dégâts et concentration restent gérés par le système et Midi-QOL.
+ * Les actions de base s'inspirent de BG3 Inspired Hotbar (MIT, BragginRites). */
+(() => {
+"use strict";
+const ID = "dom-hud";
+if (globalThis.DomHud) return;
+const esc = s => foundry.utils.escapeHTML?.(String(s ?? "")) ?? String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const sg = n => (n < 0 ? "−" : "+") + Math.abs(n || 0);
+const RO = ["Cantrips", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
+// symboles déjà présents dans Foundry et D&D 5e : statuts du système et Font Awesome
+const FA = { "campfire": "fa-utensils", "camping-tent": "fa-campground", "cog": "fa-gear", "bordered-shield": "fa-shield-heart" };
+const statut = id => CONFIG.statusEffects.find(e => e.id === id)?.img ?? { concentrating: "systems/dnd5e/icons/svg/statuses/concentrating.svg", dead: "systems/dnd5e/icons/svg/statuses/dead.svg" }[id];
+const ic = n => FA[n] ? `<i class="fa-solid ${FA[n]}" inert></i>` : `<img class="st" src="${esc(statut(n === "death-skull" ? "dead" : "concentrating"))}" alt="" draggable="false">`;
+const TYPES = { action: ["act", "Action"], bonus: ["bonus", "Bonus"], reaction: ["reaction", "Réaction"] };
+const TEMPS = { action: "1 action", bonus: "1 action bonus", reaction: "1 réaction", legendary: "Action légendaire", lair: "Action de repaire", minute: "minute", hour: "heure", day: "jour", special: "Spécial" };
+const STYLES = { cuir: "#26344f", acier: "#45435a", violon: "#6b2a18", toile: "#4a5034", noir: "#2b2826" };
+const CLASSES = { wizard: "cuir", sorcerer: "cuir", artificer: "cuir", rogue: "cuir", cleric: "acier", paladin: "acier", fighter: "acier", bard: "violon", warlock: "violon", barbarian: "violon", monk: "toile", druid: "toile", ranger: "toile" };
+const FOND = [["Original", ""], ["Noir", "#2b2826"], ["Rouge sang", "#5a1a18"], ["Bleu nuit", "#26344f"], ["Vert forêt", "#2c4630"], ["Violet", "#43305c"], ["Brun", "#553823"], ["Gris acier", "#4a4d57"], ["Sarcelle", "#1f4a4c"], ["Ocre", "#66501f"]];
+const ONGLETS = [["x", "Ma barre"], ["s", "Sorts"], ["a", "Armes"], ["c", "Capacités"], ["p", "Potions"], ["pa", "Parchemins"], ["o", "Objets"], ["j", "Jets"]];
+const AUTO = [["a", "Armes", e => e.g === "a"], ["ct", "Cantrips", e => e.g === "s" && !e.l && !e.np], ["s", "Sorts préparés", e => e.g === "s" && e.l && !e.np], ["c", "Capacités", e => e.g === "c"], ["p", "Potions", e => e.g === "p"], ["pa", "Parchemins", e => e.g === "pa"], ["o", "Objets", e => e.g === "o"]];
+const BASE = ["grapple", "shove", "dodge", "dash", "disengage", "hide", "help", "ready", "search"];
+const DEFAUT_AUTO = { a: 1, ct: 1, s: 1, c: 1, p: 1 };
+const PAGE = 28;
+
+let token = null, actor = null, el = null, tip = null, panneau = null, tire = null, minuterie = 0, sources = null, avant = null;
+const vues = new Map();        // état d'affichage par acteur : onglet, page, niveau
+const depense = new Map();     // actions utilisées ce tour, par acteur
+const vue = () => { if (!vues.has(actor.uuid)) vues.set(actor.uuid, { tab: "x", lv: null, pg: 0, tous: false, fil: null }); return vues.get(actor.uuid); };
+const drapeau = (a, k) => a.flags?.[ID]?.[k];
+const marquer = (k, v) => actor.update({ [`flags.${ID}.${k}`]: v });
+const pnj = a => a.type === "npc";
+const zoom = () => game.settings.get(ID, "taille");
+
+/* ---------- lecture des fiches ---------- */
+const norm = s => String(s ?? "").normalize("NFD").replace(/[^a-zA-Z]/g, "").toLowerCase();
+const activites = it => { const a = it.system.activities; return a ? (a.contents ?? Object.values(a)).filter(x => x && x.canUse !== false) : []; };
+const temps = (it, acts) => { const t = acts.map(a => a.activation?.type).filter(Boolean); return t.find(x => TYPES[x]) ?? it.system.activation?.type ?? t[0] ?? "special"; };
+const cibleRessource = (a, it, acts) => {
+  for (const x of acts) for (const c of x.consumption?.targets ?? []) {
+    if (c.type !== "itemUses" || !c.target) continue;
+    const r = a.items.get(c.target) ?? a.items.find(i => i.system.identifier === c.target);
+    if (r && r.id !== it.id) return r;
+  }
+  return null;
+};
+const restant = (a, it, acts) => {
+  const s = it.system;
+  if (it.type === "spell" && !Number(s.uses?.max)) return null;
+  if (Number(s.uses?.max)) {
+    if (s.uses.autoDestroy && s.quantity > 1) return Number(s.uses.value ?? 0) + (s.quantity - 1) * Number(s.uses.max);
+    return Number(s.uses.value ?? 0);
+  }
+  const r = cibleRessource(a, it, acts);
+  if (r && Number(r.system.uses?.max)) return Number(r.system.uses.value ?? 0);
+  const u = acts.find(x => Number(x.uses?.max));
+  if (u) return Number(u.uses.value ?? 0);
+  if (it.type === "consumable" || (it.type === "weapon" && s.quantity > 1)) return Number(s.quantity ?? 0);
+  return null;
+};
+// actions de base du compendium Chris's Premades (comme BG3), pour les fiches qui ne les ont pas
+let communes = [];
+const chargerCommunes = async () => {
+  let v = ""; try { v = game.settings.get("dnd5e", "rulesVersion"); } catch { /* réglage absent */ }
+  const P = game.packs.get(v === "modern" ? "chris-premades.CPRActions2024" : "chris-premades.CPRActions") ?? game.packs.get("chris-premades.CPRActions"); if (!P) return;
+  communes = (await P.getDocuments()).map(d => ({ d, n: norm(d.name).replace(/action$/, "") })).filter(x => BASE.includes(x.n)); maj();
+};
+const lire = a => {
+  const L = [], base = new Map(), traits = [];
+  for (const it of a.items) {
+    const s = it.system, n = norm(it.name).replace(/action$/, "");
+    if (["class", "subclass", "race", "background", "facility", "container", "loot"].includes(it.type) && !activites(it).length) continue;
+    const acts = activites(it);
+    if (it.type === "feat" && BASE.includes(n)) { base.set(n, { it, acts, g: "b", t: temps(it, acts), r: null }); continue; }
+    if (!acts.length) { if (it.type === "feat" || pnj(a) && it.type === "feat") traits.push({ it, acts, g: "t", t: "", r: null }); continue; }
+    const e = { it, acts, t: temps(it, acts), r: restant(a, it, acts) };
+    if (it.type === "spell") {
+      e.g = "s"; e.l = s.level ?? 0;
+      e.m = s.method ?? s.preparation?.mode ?? "spell";
+      const p = s.prepared ?? (s.preparation?.prepared ? 1 : 0);
+      e.np = !pnj(a) && ["spell", "prepared"].includes(e.m) && !Number(p);
+      e.rit = s.properties?.has?.("ritual");
+    } else if (it.type === "weapon") { e.g = pnj(a) ? "c" : "a"; e.np = !pnj(a) && s.equipped === false && /^(simple|martial)/.test(s.type?.value ?? ""); }
+    else if (it.type === "consumable" && s.type?.value === "potion") e.g = "p";
+    else if (it.type === "consumable" && s.type?.value === "scroll") e.g = "pa";
+    else if (it.type === "feat") e.g = "c";
+    else e.g = "o";
+    e.k = s.properties?.has?.("concentration") || acts.some(x => x.duration?.concentration);
+    L.push(e);
+  }
+  // un cantrip en double et non préparé ne sert à rien : on garde seulement le bon
+  for (const e of L) if (e.g === "s" && !e.l && e.np && !L.some(x => x !== e && x.g === "s" && !x.np && x.it.name === e.it.name)) e.np = false;
+  for (const { d, n } of communes) if (!base.has(n)) { const acts = activites(d); base.set(n, { it: d, acts, g: "b", t: temps(d, acts), r: null, pack: true }); }
+  const tri = (x, y) => (x.l ?? 0) - (y.l ?? 0) || (x.np ? 1 : 0) - (y.np ? 1 : 0) || (x.it.sort ?? 0) - (y.it.sort ?? 0) || x.it.name.localeCompare(y.it.name);
+  return { L: L.sort(tri), base: BASE.map(k => base.get(k)).filter(Boolean), traits };
+};
+const emplacements = a => {
+  const S = {}, sp = a.system.spells ?? {};
+  for (const [k, v] of Object.entries(sp)) { const m = k.match(/^spell(\d)$/); if (m && Number(v.max)) S[m[1]] = [Number(v.value) || 0, Number(v.max)]; }
+  return S;
+};
+const pacte = a => { const p = a.system.spells?.pact; return p && Number(p.max) ? [Number(p.value) || 0, Number(p.max), p.level] : null; };
+const ressources = (a, D) => {
+  const vu = new Map();
+  for (const e of D.L) { const r = cibleRessource(a, e.it, e.acts); if (r && Number(r.system.uses?.max)) vu.set(r.id, r); }
+  return [...vu.values()].slice(0, 3).map(r => [r.name, Number(r.system.uses.value) || 0, Number(r.system.uses.max)]);
+};
+const vide = (e, S, P) => {
+  if (e.r === 0) return true;
+  if (e.g === "s" && e.l && ["spell", "prepared", "pact"].includes(e.m) && !(e.rit && e.np)) {
+    if (!Object.keys(S).length && !P) return false;
+    return !Object.entries(S).some(([n, [v]]) => Number(n) >= e.l && v > 0) && !(P && P[0] > 0 && P[2] >= e.l);
+  }
+  return false;
+};
+const utilise = t => !!depense.get(actor.uuid)?.has(t);
+
+/* ---------- ma barre ---------- */
+const barre = D => {
+  const f = drapeau(actor, "barre");
+  const ids = Array.isArray(f) ? [...f] : [];   // vide au premier usage : le joueur la remplit lui-même
+  const par = new Map(D.L.map(e => [e.it.id, e]));
+  if (Array.isArray(f) && drapeau(actor, "nouveautes") === true) {
+    const connus = new Set(drapeau(actor, "connus") ?? []), coches = drapeau(actor, "auto") ?? DEFAUT_AUTO;
+    if (connus.size) for (const e of D.L) if (!connus.has(e.it.id) && !ids.includes(e.it.id) && AUTO.some(([k, , t]) => coches[k] && t(e))) { const j = ids.findIndex(i => !i || !par.has(i)); if (j < 0) ids.push(e.it.id); else ids[j] = e.it.id; }
+  }
+  while (ids.length % PAGE || !ids.length) ids.push("");
+  return ids.map(i => par.get(i) ?? null);
+};
+const ecrireBarre = async (T, plus = {}) => {
+  const ids = T.map(e => e?.it.id ?? "");
+  while (ids.length > PAGE && ids.slice(-PAGE).every(i => !i)) ids.splice(-PAGE);
+  await actor.update({ [`flags.${ID}`]: { barre: ids, connus: lire(actor).L.map(e => e.it.id), ...plus } });
+};
+
+/* ---------- affichage ---------- */
+const TT = e => TYPES[e.t]?.[0] ?? "libre";
+const img = e => `<img src="${esc(e.it.img)}" alt="" draggable="false" loading="lazy">`;
+const cell = (e, c, x = "") => {
+  const n = e.r != null ? e.r : e.l ? RO[e.l] : "";
+  const off = vide(e, c.S, c.P) || (c.v.fil && e.t !== c.v.fil), u = utilise(e.t);
+  return `<button class="c ${TT(e)} ${off ? "off" : u ? "usg" : ""} ${e.np ? "np" : ""}" ${x} data-i="${e.it.id}" aria-label="${esc(e.it.name)}">${img(e)}${e.k ? `<em>${ic("concentration-orb")}</em>` : ""}${n !== "" && !(e.r === 1 && ["p", "pa", "o"].includes(e.g)) ? `<b>${n}</b>` : ""}<s></s></button>`;
+};
+const pp = (m, k) => m > 10 ? `<span>${k} / ${m}</span>` : `<span class="pp">${Array.from({ length: m }, (_, j) => `<i class="${j < k ? "on" : ""}"></i>`).join("")}</span>`;
+const concentres = () => [...(actor.concentration?.effects ?? [])].map(e => {
+  const d = e.getFlag("dnd5e", "item"), it = (typeof d?.id === "string" && actor.items.get(d.id)) || [...actor.concentration.items].find(i => i && e.name.includes(i.name)), nom = it?.name ?? d?.data?.name ?? e.name;
+  return { id: e.id, nom, img: it?.img ?? d?.data?.img ?? e.img, it };
+});
+const signets = (c, outils = "") => {
+  const { D, S, P, v } = c, niv = [...new Set([...D.L.filter(e => e.g === "s").map(e => e.l), ...(D.L.some(e => e.g === "s") ? Object.keys(S).map(Number) : [])])].sort((x, y) => x - y);
+  const conc = concentres();
+  const leg = pnj(actor) ? [["Actions légendaires", actor.system.resources?.legact, "legact"], ["Résistances légendaires", actor.system.resources?.legres, "legres"]].filter(r => Number(r[1]?.max)) : [];
+  return `<div class="sig">${pnj(actor) ? `<button class="bk mat ${v.tab === "x" ? "on" : ""}" data-g="x">Actions</button>${D.traits.length ? `<button class="bk mat ${v.tab === "t" ? "on" : ""}" data-g="t">Traits</button>` : ""}` : ""}
+  ${niv.map(l => `<button class="bk mat ${v.tab === "s" && v.lv === l ? "on" : ""} ${l && S[l] && !S[l][0] ? "vide" : ""}" data-l="${l}" title="${l ? `Sorts de niveau ${l}${S[l] ? ` : ${S[l][0]} emplacements sur ${S[l][1]}` : ""}` : "Cantrips"}">${RO[l]}${l && S[l] ? pp(S[l][1], S[l][0]) : ""}</button>`).join("")}
+  ${P ? `<span class="info" title="Emplacements de pacte, niveau ${P[2]}">Pacte ${RO[P[2]] ?? ""} ${pp(P[1], P[0])}</span>` : ""}
+  ${ressources(actor, D).map(r => `<span class="info">${esc(r[0])} ${pp(r[2], r[1])}</span>`).join("")}
+  ${leg.map(([n, r]) => `<span class="info">${n} ${pp(Number(r.max), Number(r.value ?? (r.max - (r.spent ?? 0))) || 0)}</span>`).join("")}
+  ${conc.map(x => `<span class="eff"><button class="cc" data-conc="${x.id}" aria-label="Concentration : ${esc(x.nom)}"><img src="${esc(x.img)}" alt=""><em>${ic("concentration-orb")}</em></button><button class="x" data-a="stop" data-cid="${x.id}" title="Arrêter la concentration sur ${esc(x.nom)}" aria-label="Arrêter la concentration">✕</button></span>`).join("")}
+  ${ligneEffets()}
+  ${outils ? `<span class="outils">${outils}</span>` : ""}</div>`;
+};
+const effets = () => { const C = new Set(concentres().map(x => x.nom)); return (actor.appliedEffects ?? []).filter(e => (e.isTemporary || e.statuses.size) && !e.statuses.has("concentrating") && !C.has(e.name) && e.img); };
+const ligneEffets = () => { const E = effets(); return E.length ? `<span class="eff">${E.slice(0, 12).map(e => `<button data-ef="${e.uuid}" aria-label="${esc(e.name)}"><img src="${esc(e.img)}" alt=""></button>`).join("")}${E.length > 12 ? `+${E.length - 12}` : ""}</span>` : ""; };
+const eco = v => `<span class="eco">${Object.entries(TYPES).map(([k, [c, n]]) => `<button class="${c} ${utilise(k) ? "use" : ""} ${v.fil === k ? "on" : ""}" data-f="${k}" title="Montrer seulement ce type">${n}</button>`).join("")}</span>`;
+const portrait = () => {
+  const s = actor.system, hp = s.attributes.hp, val = hp.value ?? 0, max = hp.effectiveMax ?? hp.max ?? 0, dc = s.attributes.spell?.dc ?? s.attributes.spelldc ?? s.abilities?.[s.attributes.spellcasting]?.dc;
+  const mort = val <= 0 && max > 0, d = s.attributes.death, src = actor.img || token?.document.texture.src || "icons/svg/mystery-man.svg";
+  return `<div class="perso"><button class="${mort ? "ko" : ""}" data-a="portrait" style="background-image:url('${esc(src.replace(/ /g, "%20").replace(/['()\\]/g, x => "%" + x.charCodeAt(0).toString(16)))}')" title="${mort && !pnj(actor) ? "Lancer une Death Save" : `Ouvrir la fiche${game.user.isGM ? " (clic droit : montrer l'image aux joueurs, sans le nom)" : ""}`}" aria-label="${mort && !pnj(actor) ? "Lancer une Death Save" : "Ouvrir la fiche"}">${mort ? `<span class="mort">${ic("death-skull")}${pnj(actor) ? "Vaincu" : "Death Save"}</span>` : ""}</button>
+  <span class="ecu ca"><small>CA</small><span>${s.attributes.ac?.value ?? "–"}</span></span>${dc ? `<span class="ecu dc"><small>DC</small><span>${dc}</span></span>` : ""}
+  ${pnj(actor) ? "" : `<strong>${esc(actor.name.split(" ")[0])}</strong>`}
+  ${mort && !pnj(actor) && game.user.isGM && d ? `<div class="dsv" title="Death Saves, visible par le MJ seulement"><span>✓ ${d.success}</span><span>✗ ${d.failure}</span></div>` : ""}
+  <div class="pv" title="Points de vie"><b style="width:${max ? Math.clamp(val / max * 100, 0, 100) : 0}%"></b>${Number(hp.temp) ? `<i class="tmp"></i>` : ""}<span>${val} / ${max}${Number(hp.temp) ? ` +${hp.temp}` : ""}</span></div></div>`;
+};
+const fleches = (v, n) => { v.pg = Math.clamp(v.pg, 0, n - 1); return n > 1 ? `<button class="fl" data-a="pgm" ${v.pg ? "" : "disabled"} aria-label="Page précédente">‹</button>${v.pg + 1} / ${n}<button class="fl" data-a="pgp" ${v.pg < n - 1 ? "" : "disabled"} aria-label="Page suivante">›</button>` : ""; };
+const jets = v => {
+  const A = actor.system.abilities ?? {}, K = CONFIG.DND5E.abilities, sk = actor.system.skills ?? {};
+  const sv = a => typeof a.save === "object" ? a.save?.value ?? 0 : a.save ?? a.mod;
+  if (v.pg) return `<div class="jets sk">${Object.entries(sk).map(([k, s]) => `<button class="${s.value >= 1 ? "m" : ""}" title="${esc(CONFIG.DND5E.skills[k]?.label ?? k)}" data-jet="skill" data-k="${k}"><span>${esc(CONFIG.DND5E.skills[k]?.label ?? k)}</span><b>${sg(s.total)}</b></button>`).join("")}</div>`;
+  return `<div class="jets">${["str", "dex", "con", "int", "wis", "cha"].filter(k => A[k]).map(k => `<div><h5>${esc((K[k]?.abbreviation ?? k).toUpperCase())}</h5><button data-jet="test" data-k="${k}">${sg(A[k].mod)}<small>Test</small></button><button class="${A[k].proficient ? "m" : ""}" data-jet="save" data-k="${k}">${sg(sv(A[k]))}<small>Save</small></button></div>`).join("")}</div>`;
+};
+const combattant = () => game.combat?.started ? game.combat.combatants.find(c => c.tokenId === token?.id || (c.actorId === actor.id && !pnj(actor))) : null;
+const boutons = () => {
+  const c = combattant(), monTour = c && game.combat.combatant?.id === c.id;
+  return `<div class="dr"><button class="fin g" data-a="fin" ${monTour ? "" : "disabled"} style="${monTour ? "" : "opacity:.45;cursor:default"}" title="${monTour ? "Passer au suivant" : "Ce n'est pas son tour"}">Fin du tour</button>
+  ${pnj(actor) ? "" : `<button data-a="rc" title="Repos court" aria-label="Repos court">${ic("campfire")}</button><button data-a="rl" title="Repos long" aria-label="Repos long">${ic("camping-tent")}</button>`}
+  <button class="g" data-a="reg" title="Couleur et taille" aria-label="Couleur et taille">${ic("cog")}</button></div>`;
+};
+const largeur = () => { const s = ui.sidebar?.element, r = (s?.[0] ?? s)?.getBoundingClientRect?.(); return r && r.width && r.left > innerWidth / 2 ? r.left : innerWidth; };
+const vueJoueur = c => {
+  const { D, v } = c, z = zoom(), petit = innerWidth <= 820, u = (petit ? 40 : 44) * z + 4, zt = Math.max(.8, z);
+  const n = Math.clamp(Math.floor((largeur() - 16 - (petit ? 46 : 132 * z + 10 + 62 + 12 + 82 * zt)) / u), 5, 14), r = n < 9 ? 3 : 2, per = n * r;
+  let L = [];
+  if (v.tab === "x") { L = barre(D).map((e, j) => ({ e, j })); let d = L.length; while (d && !L[d - 1].e) d--; L = L.slice(0, Math.max(per, Math.ceil(d / per) * per)); }
+  else if (v.tab !== "j") L = D.L.filter(e => v.tab === "s" ? e.g === "s" && (v.lv == null || e.l === v.lv) && (v.tous || !e.np) : e.g === v.tab).map(e => ({ e }));
+  const np = v.tab === "j" ? 2 : Math.max(1, Math.ceil(L.length / per)), fl = fleches(v, np), V = L.slice(v.pg * per, v.pg * per + per);
+  const sig = (a, t) => `<button class="bk mat" data-a="${a}">${t}</button>`;
+  const outils = (v.tab === "s" && D.L.some(e => e.g === "s" && e.np) ? sig("tous", v.tous ? "Préparés seulement" : "Tout le grimoire") : "") + (v.tab === "x" ? sig("auto", "Remplir") : "") + (v.tab === "j" ? sig(v.pg ? "pgm" : "pgp", v.pg ? "Sauvegardes et tests" : "Skills") : fl);
+  const la = ONGLETS.filter(([g]) => g === "x" || g === "j" || D.L.some(e => e.g === g));
+  if (!la.some(([g]) => g === v.tab)) v.tab = "x";
+  return portrait() + `<div class="pan">${signets(c, outils)}<div class="corps mat"><div class="ctr" style="width:calc(var(--u)*${n} + ${4 * (n - 1)}px)"><div class="ong">${la.map(([g, t]) => `<button data-g="${g}" class="${v.tab === g ? "on" : ""}">${t}</button>`).join("")}</div>
+  ${v.tab === "j" ? jets(v) : `<div class="gr" style="--n:${n};--rg2:${r}">${V.map(({ e, j }) => e ? cell(e, c, `draggable="true" ${j != null ? `data-j="${j}"` : ""}`) : `<span class="c v" data-j="${j}"></span>`).join("")}${v.tab === "x" ? "" : `<span class="c v"></span>`.repeat(Math.max(0, per - V.length))}</div>`}
+  <div class="bas">${D.base.map(e => cell(e, c)).join("")}${eco(v)}</div></div>${boutons()}</div>${reglages(D)}</div>`;
+};
+const brut = h => { const d = document.createElement("div"); d.innerHTML = String(h ?? "").replace(/@UUID\[[^\]]*\]\{([^}]*)\}/g, "$1").replace(/@UUID\[[^\]]*\]/g, "").replace(/@\w+\[([^\]|]*)[^\]]*\](\{([^}]*)\})?/g, (_, a, b, c) => c || a).replace(/\[\[[^\]]*\]\](\{([^}]*)\})?/g, "$2").replace(/&(?:amp;)?Reference\[(?:[^\]=]*=)?\"?([^\]\s\"]*)[^\]]*\](\{([^}]*)\})?/gi, (_, a, b, c) => c || a); return d.textContent.replace(/\s+/g, " ").trim(); };
+const resume = e => {
+  const P = [];
+  for (const a of e.acts.slice(0, 2)) {
+    const lb = a.labels ?? {};
+    if (a.type === "attack" && lb.toHit) P.push(`${String(lb.toHit).replace(/\s+/g, "")}`);
+    const dm = (lb.damages ?? lb.damage ?? []); const t = Array.isArray(dm) ? dm.map(x => x.label ?? x.formula).filter(Boolean).join(" et ") : "";
+    if (a.save?.dc?.value) P.push(`DC ${a.save.dc.value} ${[...(a.save.ability ?? [])].map(k => (CONFIG.DND5E.abilities[k]?.abbreviation ?? k).toUpperCase()).join("/")}`);
+    if (t) P.push(t);
+  }
+  const txt = e.it.system.identified === false ? "" : brut(e.it.system.description?.value);
+  const s = [...new Set(P)].join(", ");
+  return s || (txt.length > 110 ? txt.slice(0, 108).replace(/\s\S*$/, "") + "…" : txt);
+};
+const recharge = it => { const r = it.system.uses?.recovery?.find?.(x => x.period === "recharge"); return r ? ` (${r.formula && r.formula !== "6" ? `${r.formula}-6` : "6"})` : ""; };
+const vueMonstre = c => {
+  const { D, v } = c, s = actor.system, K = CONFIG.DND5E, A = s.abilities ?? {}, per = 8;
+  if (!["x", "s", "t"].includes(v.tab)) v.tab = "x";
+  const L = v.tab === "t" ? D.traits : D.L.filter(e => v.tab === "s" ? e.g === "s" && (v.lv == null || e.l === v.lv) : e.g !== "s");
+  const np = Math.max(1, Math.ceil(L.length / per)), fl = fleches(v, np), V = L.slice(v.pg * per, v.pg * per + per);
+  const sv = a => typeof a.save === "object" ? a.save?.value ?? 0 : a.save ?? a.mod;
+  const mv = s.attributes.movement ?? {}, noms = { walk: "", fly: "vol ", swim: "nage ", climb: "escalade ", burrow: "fouissement " };
+  const vit = Object.entries(noms).filter(([k]) => Number(mv[k])).map(([k, n]) => `${n}${mv[k]} ${mv.units === "m" ? "m" : "pi"}`).join(", ") || "0 pi";
+  const liste = (t, d) => { const x = s.traits?.[t]; const n = [...(x?.value ?? [])].map(k => (d[k]?.label ?? d[k] ?? k)); if (x?.custom) n.push(x.custom); return n.join(", "); };
+  const se = s.attributes.senses ?? {}, sr = se.ranges ?? se, sens = Object.entries(K.senses ?? {}).filter(([k]) => Number(sr[k])).map(([k, n]) => `${n?.label ?? n} ${sr[k]} pi`).join(", ");
+  const sk = Object.entries(s.skills ?? {}).filter(([, x]) => x.value > 0);
+  const lignes = [["Skills", sk.map(([k, x]) => `<button data-jet="skill" data-k="${k}">${esc(K.skills[k]?.label ?? k)} ${sg(x.total)}</button>`).join(", ")], ["Vulnérabilités", esc(liste("dv", K.damageTypes))], ["Résistances", esc(liste("dr", K.damageTypes))], ["Immunités", esc([liste("di", K.damageTypes), liste("ci", K.conditionTypes)].filter(Boolean).join(", "))], ["Sens", esc(sens)]].filter(x => x[1]);
+  const ty = s.details?.type, cr = s.details?.cr;
+  const sous = [ty?.label ?? K.creatureTypes[ty?.value]?.label ?? "", K.actorSizes[s.traits?.size]?.label, s.details?.alignment].filter(Boolean).join(", ");
+  return portrait() + `<div class="pan">${signets(c)}<div class="corps bloc mat"><div class="fi"><h2>${esc(token?.name ?? actor.name)}<span><button data-a="prev" title="Monstre précédent" aria-label="Monstre précédent">‹</button><button data-a="next" title="Monstre suivant" aria-label="Monstre suivant">›</button></span></h2><p class="ty">${esc(sous)}</p><hr>
+  <p><b>CA</b> ${s.attributes.ac?.value ?? "–"} &nbsp;<b>PV</b> ${s.attributes.hp.max}${s.attributes.hp.formula ? ` (${esc(s.attributes.hp.formula)})` : ""} &nbsp;<b>Vitesse</b> ${vit}</p><hr class="cache">
+  <div class="ab cache">${["str", "dex", "con", "int", "wis", "cha"].filter(k => A[k]).map(k => { const n = (K.abilities[k]?.abbreviation ?? k).toUpperCase(); return `<div><b>${n}</b><button data-jet="test" data-k="${k}" title="Test de ${n}">${A[k].value} (${sg(A[k].mod)})</button><button class="${A[k].proficient ? "pro" : ""}" data-jet="save" data-k="${k}" title="Sauvegarde de ${n}">${ic("bordered-shield")}${sg(sv(A[k]))}</button></div>`; }).join("")}</div><hr class="cache">
+  <div class="cache">${lignes.map(([a, b]) => `<p><b>${a}</b> ${b}</p>`).join("")}${cr != null ? `<p><b>CR</b> ${{ 0.125: "1/8", 0.25: "1/4", 0.5: "1/2" }[cr] ?? cr}</p>` : ""}</div></div>
+  <div class="ac"><div class="ong"><button class="on">${v.tab === "x" ? "Actions" : v.tab === "t" ? "Traits" : v.lv ? `Sorts de niveau ${RO[v.lv]}` : "Cantrips"}</button><span class="outils">${fl}</span></div>
+  <div class="li" style="${V.length < 5 ? "--lc:1" : ""}">${V.map(e => `<button data-i="${e.it.id}" class="${vide(e, c.S, c.P) || (v.fil && e.t !== v.fil) ? "off" : ""}"><span class="c ${TT(e)}">${img(e)}<s></s></span><span><strong>${esc(e.it.name)}${recharge(e.it)}${e.r != null ? ` [${e.r}]` : ""}.</strong> ${esc(resume(e))}${e.k ? " <em>Concentration.</em>" : ""}</span></button>`).join("")}</div>
+  <div class="bas">${D.base.map(e => cell(e, c)).join("")}${eco(v)}</div></div>${boutons()}</div>${reglages(D)}</div>`;
+};
+const sombre = h => { let c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const l = .3 * c[0] + .59 * c[1] + .11 * c[2]; if (l > 88) c = c.map(v => v * 88 / l); return `rgb(${c.map(Math.round)})`; };
+const styleDe = a => { if (pnj(a)) return "noir"; const k = Object.values(a.classes ?? {}).sort((x, y) => (y.system.levels ?? 0) - (x.system.levels ?? 0))[0]; return CLASSES[k?.system.identifier] ?? "cuir"; };
+const couleur = () => (pnj(actor) ? game.settings.get(ID, "couleurMonstres") : drapeau(actor, "couleur")) || "";
+const reglages = D => {
+  const base = STYLES[styleDe(actor)], c = couleur();
+  if (panneau === "auto") { const k = drapeau(actor, "auto") ?? DEFAUT_AUTO; return `<div class="reg"><span>Remplir ma barre avec</span><div class="cho">${AUTO.filter(([, , f]) => D.L.some(f)).map(([id, n, f]) => `<label><input type="checkbox" data-au="${id}" ${k[id] ? "checked" : ""}>${n} <small>${D.L.filter(f).length}</small></label>`).join("")}</div><label style="display:flex;gap:7px;align-items:center"><input type="checkbox" data-nv ${drapeau(actor, "nouveautes") === true ? "checked" : ""} style="width:18px;height:18px;margin:0">Ajouter les nouveautés</label><div class="bt"><button data-a="remplir">Remplir</button><button data-a="vider">Vider</button><button data-a="annuler" ${avant?.id === actor.uuid ? "" : "disabled"}>Annuler</button></div></div>`; }
+  if (panneau === "reg") return `<div class="reg"><span>Couleur du fond</span><div class="cou">${FOND.map(([n, x]) => `<button data-c="${x}" title="${n}" aria-label="${n}" class="mat ${c === x ? "on" : ""}" style="--col:${x || base}"></button>`).join("")}</div><label>Autre couleur<input data-coul type="color" value="${c || base}"></label><label>Police<select data-police><option value="">Originale</option>${polices().map(f => `<option value="${esc(f)}" style="font-family:'${esc(f)}'" ${f === game.settings.get(ID, "police") ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label><label><span>Taille : <span class="zv">${Math.round(zoom() * 100)} %</span></span><input data-taille type="range" min="0.7" max="1.6" step="0.05" value="${zoom()}"></label></div>`;
+  return "";
+};
+const polices = () => { const F = foundry.applications?.settings?.menus?.FontConfig ?? globalThis.FontConfig; try { return Object.keys(F.getAvailableFontChoices()).filter(f => !/awesome|modesto-?icon/i.test(f)).sort(); } catch { return Object.keys(CONFIG.fontDefinitions ?? {}).sort(); } };
+const poser = () => { const f = game.settings.get(ID, "police"); for (const k of ["--f", "--ft"]) f ? el.style.setProperty(k, `"${f}", sans-serif`) : el.style.removeProperty(k);  el.classList.toggle("etroit", pnj(actor) && innerWidth > 820 && largeur() < 166 + 740 * Math.max(.8, zoom())); el.style.setProperty("--z", zoom()); el.style.setProperty("--zt", Math.max(.8, zoom())); el.style.setProperty("--lg", `${largeur() - 24}px`); el.style.setProperty("--cx", `${Math.round(largeur() / 2)}px`); };
+const dessiner = () => {
+  minuterie = 0;
+  if (!el) return;
+  if (!actor || !token || !canvas.ready) { el.hidden = true; el.replaceChildren(); document.body.classList.remove("dom-hud-on"); cacherFiche(); return; }
+  try {
+    const t0 = performance.now(), D = sources = lire(actor), c = { D, v: vue(), S: emplacements(actor), P: pacte(actor) };
+    const s = styleDe(actor); el.dataset.s = s; el.style.setProperty("--col", sombre(couleur() || STYLES[s])); poser();
+    el.innerHTML = pnj(actor) ? vueMonstre(c) : vueJoueur(c);
+    const neuf = el.hidden; el.hidden = false; document.body.classList.add("dom-hud-on"); if (!neuf) el.style.animation = "none"; else el.style.animation = "";
+    DomHud.ms = performance.now() - t0;
+  } catch (err) { console.error("HUD de Dom |", err); el.hidden = true; document.body.classList.remove("dom-hud-on"); }
+};
+const maj = () => { if (!minuterie) minuterie = setTimeout(dessiner, 40); };
+const choisir = () => {
+  const C = canvas.tokens?.controlled ?? [], t = C.length === 1 && C[0].actor?.isOwner && ["character", "npc"].includes(C[0].actor.type) ? C[0] : null;
+  if (t !== token) { panneau = null; cacherFiche(); }
+  token = t; actor = t?.actor ?? null; maj();
+};
+
+/* ---------- fiche au survol ---------- */
+let survol = 0;
+const cacherFiche = () => { survol++; if (tip) tip.hidden = true; };
+const porteeDe = e => { const s = e.it.system, lb = e.it.labels ?? {}, a = e.acts[0]; return lb.range || a?.labels?.range || (s.range?.reach ? `Allonge ${s.range.reach} pi` : ""); };
+const montrerFiche = async (cible, e) => {
+  const moi = ++survol, it = e.it, s = it.system, cache = s.identified === false && !game.user.isGM, lb = it.labels ?? {}, a = e.acts[0];
+  const L = [], act = s.activation ?? a?.activation;
+  const tps = TEMPS[act?.type] ? (["minute", "hour", "day"].includes(act.type) ? `${act.value ?? 1} ${TEMPS[act.type]}${(act.value ?? 1) > 1 ? "s" : ""}` : TEMPS[act.type]) : "";
+  if (tps && e.g !== "t") L.push([e.g === "s" ? "Temps d’incantation" : "Utilisation", tps]);
+  if (!cache) {
+    const p = porteeDe(e); if (p) L.push(["Portée", p]);
+    if (e.g === "s") {
+      const c = ["vocal", "somatic", "material"].filter(k => s.properties?.has?.(k)).map(k => k[0].toUpperCase()).join(", ");
+      if (c) L.push(["Composantes", c + (s.materials?.value ? ` (${brut(s.materials.value)})` : "")]);
+      const d = lb.duration || ""; if (d) L.push(["Durée", (e.k && !/concentration/i.test(d) ? "Concentration, " : "") + d]);
+    } else if (it.type === "weapon" || a?.type === "attack") { const r = resume(e); if (r) L.push(["Attaque", r]); }
+  }
+  const sous = e.g === "s" ? `${e.l ? `Niveau ${e.l}, ` : ""}${CONFIG.DND5E.spellSchools[s.school]?.label ?? ""}${e.l ? "" : " cantrip"}${e.rit ? " (rituel)" : ""}` : cache ? "Objet non identifié" : [CONFIG.Item.typeLabels?.[it.type] ? game.i18n.localize(CONFIG.Item.typeLabels[it.type]) : "", CONFIG.DND5E.itemRarity?.[s.rarity]].filter(Boolean).join(", ");
+  tip.innerHTML = `<div class="te"><div><h4>${esc(it.name)}</h4><i>${esc(sous)}</i></div>${img(e)}</div><hr>${L.map(([l, v]) => `<p><b>${l} :</b> ${esc(v)}</p>`).join("")}<div class="tx"></div>${e.np ? `<p class="al">${it.type === "weapon" ? "Pas équipé" : e.rit ? "Pas préparé, possible en rituel" : "Pas préparé"}</p>` : ""}`;
+  const placer = () => {
+    tip.hidden = false; const r = cible.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, tx = tip.querySelector(".tx");
+    tx.classList.toggle("long", tx.scrollHeight > tx.clientHeight + 4 && tx.scrollTop + tx.clientHeight < tx.scrollHeight - 4);
+    let x = r.left + r.width / 2 - w / 2, y = r.top - h - 10; if (y < 8) { y = 8; x = r.right + 12 + w < innerWidth ? r.right + 12 : r.left - w - 12; }
+    tip.style.left = `${Math.clamp(x, 8, Math.max(8, innerWidth - w - 8))}px`; tip.style.top = `${y}px`;
+  };
+  await new Promise(r => setTimeout(r, 140));
+  if (moi !== survol) return;
+  placer();
+  const src = cache ? s.unidentified?.description ?? "" : s.description?.value ?? "";
+  if (!src) return;
+  const TE = foundry.applications?.ux?.TextEditor?.implementation ?? globalThis.TextEditor;
+  const h = await TE.enrichHTML(src, { relativeTo: it, rollData: it.getRollData?.() ?? {}, secrets: game.user.isGM, async: true });
+  if (moi !== survol) return;
+  tip.querySelector(".tx").innerHTML = h; placer();
+};
+
+const montrerEffet = async (cible, f) => {
+  const moi = ++survol; await new Promise(r => setTimeout(r, 140)); if (moi !== survol) return;
+  const d = f.duration?.label, src = f.description || CONFIG.DND5E.conditionTypes?.[[...f.statuses][0]]?.description || "";
+  tip.innerHTML = `<div class="te"><div><h4>${esc(f.name)}</h4><i>Effet actif</i></div><img src="${esc(f.img)}" alt="" style="background:#2a1d14"></div><hr>${d && !/^(none|aucune?)$/i.test(d) ? `<p><b>Durée :</b> ${esc(d)}</p>` : ""}${f.parent && f.parent !== actor ? `<p><b>Source :</b> ${esc(f.parent.name)}</p>` : ""}<div class="tx">${esc(brut(src))}</div>`;
+  tip.hidden = false; const r = cible.getBoundingClientRect(); tip.style.left = `${Math.clamp(r.left - 40, 8, innerWidth - tip.offsetWidth - 8)}px`; tip.style.top = `${Math.max(8, r.top - tip.offsetHeight - 10)}px`;
+};
+
+/* ---------- gestes ---------- */
+const trouver = id => sources && [...sources.L, ...sources.base, ...sources.traits].find(e => e.it.id === id);
+const voisin = async n => {
+  const T = canvas.tokens.placeables.filter(t => t.actor?.type === "npc" && t.actor.isOwner), o = game.combat?.turns?.map(c => c.tokenId) ?? [], rang = t => { const i = o.indexOf(t.id); return i < 0 ? 999 : i; };
+  T.sort((a, b) => rang(a) - rang(b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)); if (!T.length) return;
+  const t = T[(T.indexOf(token) + n + T.length) % T.length]; t.control({ releaseOthers: true }); canvas.animatePan({ x: t.center.x, y: t.center.y, duration: 250 });
+};
+const GESTES = {
+  portrait(ev) { const hp = actor.system.attributes.hp.value ?? 0; if (hp <= 0 && !pnj(actor)) return actor.rollDeathSave({ event: ev, legacy: false }); return actor.sheet.render(true); },
+  stop(ev) { const e = actor.effects.get(ev.target.closest("[data-cid]")?.dataset.cid); return actor.endConcentration(e); },
+  fin() { const c = combattant(); if (c && game.combat.combatant?.id === c.id) return game.combat.nextTurn(); },
+  rc() { return actor.shortRest(); }, rl() { return actor.longRest(); },
+  reg() { panneau = panneau === "reg" ? null : "reg"; }, auto() { panneau = panneau === "auto" ? null : "auto"; },
+  tous() { const v = vue(); v.tous = !v.tous; v.pg = 0; }, pgm() { vue().pg--; }, pgp() { vue().pg++; },
+  prev() { return voisin(-1); }, next() { return voisin(1); },
+  async remplir() { const k = drapeau(actor, "auto") ?? DEFAUT_AUTO, L = AUTO.filter(([id]) => k[id]).flatMap(([, , f]) => sources.L.filter(f)).filter(e => !e.np); avant = { id: actor.uuid, b: barre(sources) }; panneau = null; vue().pg = 0; await ecrireBarre(L); },
+  async vider() { avant = { id: actor.uuid, b: barre(sources) }; vue().pg = 0; await ecrireBarre([]); },
+  async annuler() { if (avant?.id !== actor.uuid) return; const b = avant.b; avant = null; vue().pg = 0; await ecrireBarre(b); }
+};
+const montrerImage = async () => {
+  const image = actor?.img || token?.document.texture.src; if (!image || !game.user.isGM) return;
+  const video = foundry.helpers.media.VideoHelper.hasVideoExtension(image), st = "display:block;margin:0 auto 8px;max-width:100%;max-height:320px;object-fit:contain";
+  const oui = await foundry.applications.api.DialogV2.confirm({
+    window: { title: "Montrer l'image", icon: "fa-solid fa-eye" }, position: { width: 380 }, rejectClose: false,
+    content: `${video ? `<video src="${esc(image)}" style="${st}" autoplay loop muted></video>` : `<img src="${esc(image)}" alt="" style="${st}">`}<p style="text-align:center">Montrer cette image à tous les joueurs connectés? Le nom reste caché.</p>`,
+    yes: { label: "Montrer", icon: "fa-solid fa-eye" }, no: { label: "Annuler", default: true }
+  });
+  if (!oui) return;
+  game.socket.emit("shareImage", { image, title: "", caption: "", showTitle: false });
+  ui.notifications.info("Image montrée aux joueurs, sans le nom.");
+};
+const JETS = { test: (k, ev) => actor.rollAbilityCheck({ ability: k, event: ev }), save: (k, ev) => actor.rollSavingThrow({ ability: k, event: ev }), skill: (k, ev) => actor.rollSkill({ skill: k, event: ev }) };
+const clic = async ev => {
+  const b = ev.target.closest("button"); if (!b || b.disabled || !actor) return; ev.preventDefault(); ev.stopPropagation();
+  const d = b.dataset, v = vue();
+  if (d.i) { const e = trouver(d.i); cacherFiche(); if (e?.g === "t") return e.it.displayCard?.() ?? e.it.use({ event: ev }); if (e?.pack) { const [n] = await actor.createEmbeddedDocuments("Item", [game.items.fromCompendium(e.it)]); return n?.use({ event: ev, legacy: false }); } return e?.it.use({ event: ev, legacy: false }); }
+  if (d.jet) return JETS[d.jet](d.k, ev);
+  if (d.g) { v.tab = d.g; v.lv = null; v.pg = 0; }
+  if (d.l) { v.tab = "s"; v.lv = Number(d.l); v.pg = 0; }
+  if (d.f) v.fil = v.fil === d.f ? null : d.f;
+  if (d.c != null) await mettreCouleur(d.c);
+  if (d.a) await GESTES[d.a]?.(ev);
+  cacherFiche(); maj();
+};
+const mettreCouleur = c => pnj(actor) ? game.settings.set(ID, "couleurMonstres", c) : marquer("couleur", c);
+const brancher = () => {
+  el = document.createElement("section"); el.id = "dom-hud"; el.hidden = true; el.setAttribute("aria-label", "HUD du personnage"); tip = document.createElement("div"); tip.id = "dom-tip"; tip.hidden = true; document.body.append(el, tip);
+  el.addEventListener("click", clic);
+  for (const t of ["pointerdown", "mousedown", "dblclick"]) el.addEventListener(t, e => e.stopPropagation());
+  el.addEventListener("contextmenu", async e => {
+    e.preventDefault(); e.stopPropagation(); if (e.target.closest('[data-a="portrait"]')) { cacherFiche(); return montrerImage(); } const f = e.target.closest("[data-ef]"); if (f) { cacherFiche(); const x = effets().find(y => y.uuid === f.dataset.ef); if (x?.isOwner) await x.deleteDialog(); return; } const c = e.target.closest(".c[data-i],[data-i]"); if (!c) return;
+    if (c.dataset.j != null) { const T = barre(sources); T[c.dataset.j] = null; cacherFiche(); await ecrireBarre(T); } else trouver(c.dataset.i)?.it.sheet.render(true);
+  });
+  el.addEventListener("pointerover", e => { const c = e.target.closest("[data-i]"); if (!c || tire) return; if (c.contains(e.relatedTarget)) return; const x = trouver(c.dataset.i); if (x) montrerFiche(c.querySelector(".c") ?? c, x); });
+  el.addEventListener("pointerover", e => { const b = e.target.closest("[data-ef]"); if (!b || b.contains(e.relatedTarget)) return; const f = effets().find(x => x.uuid === b.dataset.ef); if (f) montrerEffet(b, f); });
+  el.addEventListener("pointerover", e => { const b = e.target.closest("[data-conc]"); if (!b || b.contains(e.relatedTarget)) return; const x = concentres().find(y => y.id === b.dataset.conc)?.it, f = x && (trouver(x.id) ?? { it: x, acts: activites(x), g: "s", l: x.system.level ?? 0, k: true, t: "" }); if (f) montrerFiche(b, f); });
+  el.addEventListener("pointerout", e => { const b = e.target.closest("[data-ef],[data-conc]"); if (b && !b.contains(e.relatedTarget)) cacherFiche(); });
+  el.addEventListener("pointerout", e => { const c = e.target.closest("[data-i]"); if (c && !c.contains(e.relatedTarget)) cacherFiche(); });
+  el.addEventListener("wheel", e => { const tx = tip.querySelector(".tx"); if (tip.hidden || !tx || tx.scrollHeight <= tx.clientHeight) return; tx.scrollTop += e.deltaY * .5; tx.classList.toggle("long", tx.scrollTop + tx.clientHeight < tx.scrollHeight - 4); }, { passive: true });
+  el.addEventListener("input", e => { const t = e.target; if ("taille" in t.dataset) { el.querySelector(".zv").textContent = `${Math.round(t.value * 100)} %`; } if ("coul" in t.dataset) el.style.setProperty("--col", sombre(t.value)); });
+  el.addEventListener("change", async e => {
+    const t = e.target;
+    if ("taille" in t.dataset) await game.settings.set(ID, "taille", Number(t.value));
+    if ("coul" in t.dataset) await mettreCouleur(t.value);
+    if ("police" in t.dataset) await game.settings.set(ID, "police", t.value);
+    if (t.dataset.au) await marquer("auto", { ...DEFAUT_AUTO, ...(drapeau(actor, "auto") ?? {}), [t.dataset.au]: t.checked ? 1 : 0 });
+    if ("nv" in t.dataset) await marquer("nouveautes", t.checked);
+    maj();
+  });
+  el.addEventListener("dragstart", e => { const c = e.target.closest("[draggable]"), x = c && trouver(c.dataset.i); if (!x) return; tire = { id: x.it.id, j: c.dataset.j }; cacherFiche(); e.dataTransfer.setData("text/plain", JSON.stringify(x.it.toDragData())); });
+  const cible = e => e.target.closest(".gr .c[data-j]") || e.target.closest('.ong [data-g="x"]');
+  el.addEventListener("dragover", e => { if (!pnj(actor) && cible(e)) e.preventDefault(); });
+  el.addEventListener("drop", async e => {
+    const c = cible(e); if (!c || pnj(actor)) return; e.preventDefault(); e.stopPropagation();
+    let id = tire?.id; const de = tire?.j; tire = null;
+    if (!id) { try { const o = JSON.parse(e.dataTransfer.getData("text/plain")), i = o.type === "Item" && await fromUuid(o.uuid); if (i?.parent?.uuid === actor.uuid) id = i.id; } catch { /* rien à déposer */ } }
+    const x = id && trouver(id); if (!x) return; const T = barre(sources);
+    if (c.dataset.j == null) { if (de != null || T.some(y => y?.it.id === id)) return; const j = T.findIndex(y => !y); if (j < 0) T.push(x); else T[j] = x; }
+    else { const j = Number(c.dataset.j), autre = T[j] ?? null, vieux = T.findIndex(y => y?.it.id === id); if (de != null) T[de] = autre; else if (vieux >= 0) T[vieux] = null; T[j] = x; }
+    await ecrireBarre(T);
+  });
+  addEventListener("dragend", () => { tire = null; }); addEventListener("resize", maj);
+};
+
+/* ---------- mises à jour ---------- */
+const concerne = d => { let p = d; while (p) { if (p.uuid === actor?.uuid) return true; p = p.parent; } return false; };
+const ecouter = () => {
+  Hooks.on("controlToken", () => setTimeout(choisir, 0));
+  Hooks.on("canvasReady", choisir); Hooks.on("canvasTearDown", () => { token = actor = null; maj(); });
+  Hooks.on("deleteToken", () => setTimeout(choisir, 0));
+  for (const h of ["updateActor", "createItem", "updateItem", "deleteItem", "createActiveEffect", "updateActiveEffect", "deleteActiveEffect"]) Hooks.on(h, d => { if (actor && concerne(d)) maj(); });
+  for (const h of ["updateToken"]) Hooks.on(h, d => { if (d.id === token?.id && !token.document.actorLink) maj(); });
+  const nouveau = c => { const a = c?.combatant?.actor; if (a) depense.delete(a.uuid); maj(); };
+  Hooks.on("combatTurnChange", c => nouveau(c)); Hooks.on("combatStart", c => { depense.clear(); maj(); }); Hooks.on("deleteCombat", () => { depense.clear(); maj(); });
+  Hooks.on("createChatMessage", m => {
+    if (!game.combat?.started) return; const f = m.flags?.dnd5e?.activity, u = f?.uuid; if (!u) return;
+    const act = fromUuidSync(u, { strict: false }), a = act?.actor ?? m.getAssociatedActor?.(), t = act?.activation?.type; if (!a || !TYPES[t]) return;
+    if (!depense.has(a.uuid)) depense.set(a.uuid, new Set()); depense.get(a.uuid).add(t); if (a.uuid === actor?.uuid) maj();
+  });
+  Hooks.on("collapseSidebar", () => setTimeout(maj, 260));
+};
+const reglagesFoundry = () => {
+  game.settings.register(ID, "taille", { name: "Taille du HUD", scope: "client", config: true, type: new foundry.data.fields.NumberField({ required: true, min: .7, max: 1.6, step: .05, initial: 1 }), onChange: maj });
+  game.settings.register(ID, "police", { name: "Police du HUD", scope: "client", config: false, type: String, default: "", onChange: maj });
+  game.settings.register(ID, "couleurMonstres", { name: "Couleur du fond des monstres", hint: "Vide : noir.", scope: "client", config: false, type: String, default: "", onChange: maj });
+};
+globalThis.DomHud = { version: "1.0.4", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
+const demarrer = () => { if (game.system.id !== "dnd5e") return; brancher(); ecouter(); choisir(); chargerCommunes().catch(e => console.warn("HUD de Dom |", e)); };
+if (globalThis.game?.ready) { reglagesFoundry(); demarrer(); } else { Hooks.once("init", reglagesFoundry); Hooks.once("ready", demarrer); }
+})();
