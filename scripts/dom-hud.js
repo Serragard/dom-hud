@@ -15,6 +15,7 @@ const ic = n => FA[n] ? `<i class="fa-solid ${FA[n]}" inert></i>` : `<img class=
 const TYPES = { action: ["act", "Action"], bonus: ["bonus", "Bonus"], reaction: ["reaction", "Réaction"] };
 const TEMPS = { action: "1 action", bonus: "1 action bonus", reaction: "1 réaction", legendary: "Action légendaire", lair: "Action de repaire", minute: "minute", hour: "heure", day: "jour", special: "Spécial" };
 const STYLES = { cuir: "#26344f", acier: "#45435a", violon: "#6b2a18", toile: "#4a5034", noir: "#2b2826" };
+const MOTIFS = { cuir: "Cuir", violon: "Bois", acier: "Métal brossé", toile: "Toile", noir: "Fumée", ecailles: "Écailles de dragon", pierre: "Pierre", parchemin: "Parchemin" };
 const CLASSES = { wizard: "cuir", sorcerer: "cuir", artificer: "cuir", rogue: "cuir", cleric: "acier", paladin: "acier", fighter: "acier", bard: "violon", warlock: "violon", barbarian: "violon", monk: "toile", druid: "toile", ranger: "toile" };
 const FOND = [["Original", ""], ["Noir", "#2b2826"], ["Rouge sang", "#5a1a18"], ["Bleu nuit", "#26344f"], ["Vert forêt", "#2c4630"], ["Violet", "#43305c"], ["Brun", "#553823"], ["Gris acier", "#4a4d57"], ["Sarcelle", "#1f4a4c"], ["Ocre", "#66501f"]];
 const ONGLETS = [["x", "Ma barre"], ["s", "Sorts"], ["a", "Armes"], ["c", "Capacités"], ["p", "Potions"], ["pa", "Parchemins"], ["o", "Objets"], ["j", "Jets"]];
@@ -88,6 +89,7 @@ const lire = a => {
     else if (it.type === "consumable" && s.type?.value === "scroll") e.g = "pa";
     else if (it.type === "feat") e.g = "c";
     else e.g = "o";
+    if (!pnj(a)) { e.sac = etatObjet(e.src?.lie ? e.src.o : it); if (e.sac) e.np = true; }
     e.k = s.properties?.has?.("concentration") || acts.some(x => x.duration?.concentration);
     L.push(e);
   }
@@ -97,6 +99,14 @@ const lire = a => {
   const tri = (x, y) => (x.l ?? 0) - (y.l ?? 0) || (x.np ? 1 : 0) - (y.np ? 1 : 0) || (x.it.sort ?? 0) - (y.it.sort ?? 0) || x.it.name.localeCompare(y.it.name);
   return { L: L.sort(tri), base: BASE.map(k => base.get(k)).filter(Boolean), traits };
 };
+// objet rangé dans le sac (pas équipé) ou pas encore harmonisé
+const etatObjet = it => {
+  const s = it.system, t = s.type?.value ?? "";
+  if (!(it.type === "equipment" || it.type === "weapon" && /^(simple|martial)/.test(t) || it.type === "consumable" && ["wand", "rod"].includes(t))) return null;
+  const sac = s.equipped === false, harm = s.attunement === "required" && !s.attuned;
+  return sac || harm ? { sac, harm } : null;
+};
+const phraseEtat = x => x.sac && x.harm ? "Pas équipé et pas harmonisé" : x.sac ? "Pas équipé, dans le sac" : "Pas harmonisé";
 // sort qui vient d'un objet magique : l'objet, les charges qui restent et quand elles reviennent
 const RECUP = { lr: "repos long", sr: "repos court", day: "chaque jour", dawn: "à l’aube", dusk: "au crépuscule", initiative: "à l’initiative", turn: "chaque tour", round: "chaque round" };
 const sourceDe = (a, it) => {
@@ -165,7 +175,7 @@ const img = e => `<img src="${esc(e.it.img)}" alt="" draggable="false" loading="
 const cell = (e, c, x = "") => {
   const n = e.r != null ? e.r : e.l ? RO[e.l] : "";
   const off = vide(e, c.S, c.P) || (c.v.fil && e.t !== c.v.fil), u = utilise(e.t);
-  return `<button class="c ${TT(e)} ${off ? "off" : u ? "usg" : ""} ${e.np ? "np" : ""}" ${x} data-i="${e.it.id}" aria-label="${esc(e.it.name)}${e.src ? `, ${esc(e.src.o.name)}` : ""}">${img(e)}${e.src ? `<i class="src"><img src="${esc(e.src.o.img)}" alt="" draggable="false"></i>` : ""}${e.k ? `<em>${ic("concentration-orb")}</em>` : ""}${n !== "" && !(e.r === 1 && ["p", "pa", "o"].includes(e.g)) ? `<b${e.src && e.r != null ? ` class="ch"` : ""}>${n}</b>` : ""}<s></s></button>`;
+  return `<button class="c ${TT(e)} ${off ? "off" : u ? "usg" : ""} ${e.sac ? "sac" : e.np ? "np" : ""}" ${x} data-i="${e.it.id}" aria-label="${esc(e.it.name)}${e.src ? `, ${esc(e.src.o.name)}` : ""}${e.sac ? `, ${phraseEtat(e.sac)}` : ""}">${img(e)}${e.src ? `<i class="src"><img src="${esc(e.src.o.img)}" alt="" draggable="false"></i>` : ""}${e.sac ? `<i class="rng ${e.sac.sac ? "" : "har"}"><i class="fa-solid ${e.sac.sac ? "fa-backpack" : "fa-sun"}" inert></i></i>` : e.k ? `<em>${ic("concentration-orb")}</em>` : ""}${n !== "" && !(e.r === 1 && ["p", "pa", "o"].includes(e.g)) ? `<b${e.src && e.r != null ? ` class="ch"` : ""}>${n}</b>` : ""}<s></s></button>`;
 };
 const pp = (m, k) => m > 10 ? `<span>${k} / ${m}</span>` : `<span class="pp">${Array.from({ length: m }, (_, j) => `<i class="${j < k ? "on" : ""}"></i>`).join("")}</span>`;
 const concentres = () => [...(actor.concentration?.effects ?? [])].map(e => {
@@ -268,11 +278,12 @@ const vueMonstre = c => {
 };
 const sombre = h => { let c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const l = .3 * c[0] + .59 * c[1] + .11 * c[2]; if (l > 88) c = c.map(v => v * 88 / l); return `rgb(${c.map(Math.round)})`; };
 const styleDe = a => { if (pnj(a)) return "noir"; const k = Object.values(a.classes ?? {}).sort((x, y) => (y.system.levels ?? 0) - (x.system.levels ?? 0))[0]; return CLASSES[k?.system.identifier] ?? "cuir"; };
+const motifDe = a => { const m = (pnj(a) ? game.settings.get(ID, "motifMonstres") : drapeau(a, "motif")) || ""; return MOTIFS[m] ? m : ""; };
 const couleur = () => (pnj(actor) ? game.settings.get(ID, "couleurMonstres") : drapeau(actor, "couleur")) || "";
 const reglages = D => {
   const base = STYLES[styleDe(actor)], c = couleur();
   if (panneau === "auto") { const k = drapeau(actor, "auto") ?? DEFAUT_AUTO; return `<div class="reg"><span>Remplir ma barre avec</span><div class="cho">${AUTO.filter(([, , f]) => D.L.some(f)).map(([id, n, f]) => `<label><input type="checkbox" data-au="${id}" ${k[id] ? "checked" : ""}>${n} <small>${D.L.filter(f).length}</small></label>`).join("")}</div><label style="display:flex;gap:7px;align-items:center"><input type="checkbox" data-nv ${drapeau(actor, "nouveautes") === true ? "checked" : ""} style="width:18px;height:18px;margin:0">Ajouter les nouveautés</label><div class="bt"><button data-a="remplir">Remplir</button><button data-a="vider">Vider</button><button data-a="annuler" ${avant?.id === actor.uuid ? "" : "disabled"}>Annuler</button></div></div>`; }
-  if (panneau === "reg") return `<div class="reg"><span>Couleur du fond</span><div class="cou">${FOND.map(([n, x]) => `<button data-c="${x}" title="${n}" aria-label="${n}" class="mat ${c === x ? "on" : ""}" style="--col:${x || base}"></button>`).join("")}</div><label>Autre couleur<input data-coul type="color" value="${c || base}"></label><label>Police<select data-police><option value="">Originale</option>${polices().map(f => `<option value="${esc(f)}" style="font-family:'${esc(f)}'" ${f === game.settings.get(ID, "police") ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label><label><span>Taille : <span class="zv">${Math.round(zoom() * 100)} %</span></span><input data-taille type="range" min="0.7" max="1.6" step="0.05" value="${zoom()}"></label><label><span>Largeur : <span class="lv">${cases()} cases</span></span><input data-large type="range" min="13" max="30" step="1" value="${cases()}"></label></div>`;
+  if (panneau === "reg") return `<div class="reg"><span>Couleur du fond</span><div class="cou">${FOND.map(([n, x]) => `<button data-c="${x}" title="${n}" aria-label="${n}" class="mat ${c === x ? "on" : ""}" style="--col:${x || base}"></button>`).join("")}</div><span>Texture du fond</span><div class="cou tex">${Object.entries(MOTIFS).map(([k, n]) => { const o = k === styleDe(actor), t = `${n}${o ? " (originale)" : ""}`; return `<button data-mo="${o ? "" : k}" data-m="${k}" title="${t}" aria-label="${t}" class="mat ${(motifDe(actor) || styleDe(actor)) === k ? "on" : ""}"></button>`; }).join("")}</div><label>Autre couleur<input data-coul type="color" value="${c || base}"></label><label>Police<select data-police><option value="">Originale</option>${polices().map(f => `<option value="${esc(f)}" style="font-family:'${esc(f)}'" ${f === game.settings.get(ID, "police") ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label><label><span>Taille : <span class="zv">${Math.round(zoom() * 100)} %</span></span><input data-taille type="range" min="0.7" max="1.6" step="0.05" value="${zoom()}"></label><label><span>Largeur : <span class="lv">${cases()} cases</span></span><input data-large type="range" min="13" max="30" step="1" value="${cases()}"></label></div>`;
   return "";
 };
 const polices = () => { const F = foundry.applications?.settings?.menus?.FontConfig ?? globalThis.FontConfig; try { return Object.keys(F.getAvailableFontChoices()).filter(f => !/awesome|modesto-?icon/i.test(f)).sort(); } catch { return Object.keys(CONFIG.fontDefinitions ?? {}).sort(); } };
@@ -283,7 +294,7 @@ const dessiner = () => {
   if (!actor || !token || !canvas.ready) { el.hidden = true; el.replaceChildren(); document.body.classList.remove("dom-hud-on"); cacherFiche(); return; }
   try {
     const t0 = performance.now(), D = sources = lire(actor), c = { D, v: vue(), S: emplacements(actor), P: pacte(actor) };
-    const s = styleDe(actor); el.dataset.s = s; el.style.setProperty("--col", sombre(couleur() || STYLES[s])); poser();
+    const s = styleDe(actor); el.dataset.s = s; el.dataset.m = motifDe(actor); el.style.setProperty("--col", sombre(couleur() || STYLES[s])); poser();
     el.innerHTML = pnj(actor) ? vueMonstre(c) : vueJoueur(c);
     const neuf = el.hidden; el.hidden = false; document.body.classList.add("dom-hud-on"); if (!neuf) el.style.animation = "none"; else el.style.animation = "";
     DomHud.ms = performance.now() - t0;
@@ -318,7 +329,7 @@ const montrerFiche = async (cible, e) => {
     if (c) L.splice(1, 0, [c.m > 1 ? "Charges" : "Charge", `${c.v} sur ${c.m}${c.p ? `, revient : ${c.p}` : ""}`]);
   }
   const sous = e.g === "s" ? `${e.l ? `Niveau ${e.l}, ` : ""}${CONFIG.DND5E.spellSchools[s.school]?.label ?? ""}${e.l ? "" : " cantrip"}${e.rit ? " (rituel)" : ""}` : cache ? "Objet non identifié" : [CONFIG.Item.typeLabels?.[it.type] ? game.i18n.localize(CONFIG.Item.typeLabels[it.type]) : "", CONFIG.DND5E.itemRarity?.[s.rarity]].filter(Boolean).join(", ");
-  tip.innerHTML = `<div class="te"><div><h4>${esc(it.name)}</h4><i>${esc(sous)}</i></div>${img(e)}</div><hr>${L.map(([l, v]) => `<p><b>${l} :</b> ${esc(v)}</p>`).join("")}<div class="tx"></div>${e.np ? `<p class="al">${e.src?.lie ? "Objet pas équipé ou pas harmonisé" : it.type === "weapon" ? "Pas équipé" : e.rit ? "Pas préparé, possible en rituel" : "Pas préparé"}</p>` : ""}`;
+  tip.innerHTML = `<div class="te"><div><h4>${esc(it.name)}</h4><i>${esc(sous)}</i></div>${img(e)}</div><hr>${L.map(([l, v]) => `<p><b>${l} :</b> ${esc(v)}</p>`).join("")}<div class="tx"></div>${e.np ? `<p class="al">${e.sac ? `${e.src?.lie ? `${esc(e.src.o.name)} : ` : ""}${phraseEtat(e.sac)}` : it.type === "weapon" ? "Pas équipé" : e.rit ? "Pas préparé, possible en rituel" : "Pas préparé"}</p>` : ""}`;
   const placer = () => {
     tip.hidden = false; const r = cible.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, tx = tip.querySelector(".tx");
     tx.classList.toggle("long", tx.scrollHeight > tx.clientHeight + 4 && tx.scrollTop + tx.clientHeight < tx.scrollHeight - 4);
@@ -342,6 +353,48 @@ const montrerEffet = async (cible, f) => {
   const d = f.duration?.label, src = f.description || CONFIG.DND5E.conditionTypes?.[[...f.statuses][0]]?.description || "";
   tip.innerHTML = `<div class="te"><div><h4>${esc(f.name)}</h4><i>Effet actif</i></div><img src="${esc(f.img)}" alt="" style="background:#2a1d14"></div><hr>${d && !/^(none|aucune?)$/i.test(d) ? `<p><b>Durée :</b> ${esc(d)}</p>` : ""}${f.parent && f.parent !== actor ? `<p><b>Source :</b> ${esc(f.parent.name)}</p>` : ""}<div class="tx">${esc(brut(src))}</div>`;
   tip.hidden = false; const r = cible.getBoundingClientRect(); tip.style.left = `${Math.clamp(r.left - 40, 8, innerWidth - tip.offsetWidth - 8)}px`; tip.style.top = `${Math.max(8, r.top - tip.offsetHeight - 10)}px`;
+};
+
+/* ---------- équiper un objet rangé dans le sac ---------- */
+const CORPS = [
+  ["au cou", 1, /amulet|necklace|pendant|pendentif|coll?ier|periapt|m[ée]daill/i], ["sur le dos", 1, /cloak|\bcape\b|mantle|manteau/i],
+  ["aux pieds", 1, /boots|slippers|shoes|sandals|bottes|souliers|sandales/i], ["aux mains", 1, /gloves|gauntlets|\bgants\b|gantelets/i],
+  ["aux poignets", 1, /bracers|bracelet|brassard/i], ["sur la tête", 1, /\bhelm|\bhat\b|\bcap\b|crown|circlet|headband|casque|chapeau|couronne|bandeau/i],
+  ["sur les yeux", 1, /goggles|lenses|eyes of|lunettes/i], ["à la taille", 1, /\bbelt\b|girdle|ceinture/i]
+];
+const genreObjet = it => {
+  const t = it.system.type?.value ?? "", n = it.name;
+  if (it.type === "weapon") return /^(simple|martial)/.test(t) && !/unarmed|mains nues/i.test(n) ? { k: "arme", h: it.system.properties?.has?.("two") ? 2 : 1 } : null;
+  if (it.type !== "equipment") return null;
+  if (t === "shield") return { k: "bouclier", h: 1 };
+  if (["light", "medium", "heavy"].includes(t)) return { k: "sur toi comme armure", max: 1 };
+  if (t === "ring" || /\bring of\b|\banneau\b|\bbague\b/i.test(n)) return { k: "aux doigts", max: 2 };
+  const c = CORPS.find(x => x[2].test(n)); return c ? { k: c[0], max: c[1] } : null;
+};
+// ce qui occupe déjà la place : les échanges possibles, et si les deux objets peuvent rester
+const conflits = (a, it) => {
+  const g = genreObjet(it); if (!g) return { deja: [], choix: [], ok: true };
+  const P = a.items.filter(i => i.id !== it.id && i.system.equipped === true && i.system.quantity !== 0).map(i => ({ i, g: genreObjet(i) })).filter(x => x.g);
+  if (!g.h) { const D = P.filter(x => x.g.k === g.k).map(x => x.i), ok = D.length < g.max; return { deja: ok ? [] : D, choix: ok ? [] : D.map(i => [i]), ok, ou: g.k }; }
+  const T = P.filter(x => x.g.h), W = T.filter(x => x.g.k === "arme"), S = T.filter(x => x.g.k === "bouclier"), pris = T.reduce((n, x) => n + x.g.h, 0), libre = x => pris - x.g.h + g.h <= 2;
+  const bou = g.k === "bouclier", ok = pris + g.h <= 2 && !(bou && S.length);
+  if (ok && (bou || !W.length)) return { deja: [], choix: [], ok };
+  let C = bou && S.length ? S.filter(libre) : ok ? W : T.filter(libre); C = C.map(x => [x.i]);
+  if (!C.length) C = [T.map(x => x.i)];
+  return { deja: T.map(x => x.i), choix: C, ok, ou: "dans les mains" };
+};
+const liste = L => L.map(i => i.name).join(L.length > 2 ? ", " : " et ");
+const equiper = async (e, ev) => {
+  const it = e.src?.lie ? e.src.o : e.it, a = it.parent, c = conflits(a, it); dernier = { a, t: Date.now() };
+  const B = c.choix.map((L, j) => ({ action: `r${j}`, label: `À la place de ${liste(L)}`, default: !j }));
+  B.push({ action: "plus", label: !c.deja.length ? "Équiper" : c.ok ? "Les deux, un dans chaque main" : "Équiper sans rien ranger", default: !B.length }, { action: "sans", label: "Utiliser sans équiper" }, { action: "non", label: "Annuler" });
+  const r = await foundry.applications.api.DialogV2.wait({ classes: ["dom-equip"], window: { title: "Équiper" }, position: { width: 420 }, rejectClose: false, buttons: B,
+    content: `<p><strong>${esc(it.name)}</strong> est dans ton sac.</p>${c.deja.length ? `<p>Tu as déjà ${c.ou} : <strong>${esc(liste(c.deja))}</strong>.</p>` : ""}${e.sac.harm ? "<p>Il faudra aussi l’harmoniser pendant un repos court.</p>" : ""}` });
+  if (r === "sans") return e.it.use({ event: ev, legacy: false });
+  if (!r || r === "non") return;
+  const L = r === "plus" ? [] : c.choix[Number(r.slice(1))] ?? [];
+  await a.updateEmbeddedDocuments("Item", [{ _id: it.id, "system.equipped": true }, ...L.map(i => ({ _id: i.id, "system.equipped": false }))]);
+  ui.notifications.info(`${it.name} : équipé.${L.length ? ` Rangé dans le sac : ${liste(L)}.` : ""}`);
 };
 
 /* ---------- gestes ---------- */
@@ -379,12 +432,13 @@ const JETS = { test: (k, ev) => actor.rollAbilityCheck({ ability: k, event: ev }
 const clic = async ev => {
   const b = ev.target.closest("button"); if (!b || b.disabled || !actor) return; ev.preventDefault(); ev.stopPropagation();
   const d = b.dataset, v = vue();
-  if (d.i) { const e = trouver(d.i); cacherFiche(); if (d.act) return e?.acts.find(x => x.id === d.act)?.use({ event: ev }); if (e?.g === "t") return e.it.displayCard?.() ?? e.it.use({ event: ev }); if (e?.pack) { const [n] = await actor.createEmbeddedDocuments("Item", [game.items.fromCompendium(e.it)]); return n?.use({ event: ev, legacy: false }); } return e?.it.use({ event: ev, legacy: false }); }
+  if (d.i) { const e = trouver(d.i); cacherFiche(); if (d.act) return e?.acts.find(x => x.id === d.act)?.use({ event: ev }); if (e?.g === "t") return e.it.displayCard?.() ?? e.it.use({ event: ev }); if (e?.pack) { const [n] = await actor.createEmbeddedDocuments("Item", [game.items.fromCompendium(e.it)]); return n?.use({ event: ev, legacy: false }); } if (e?.sac?.sac) return equiper(e, ev); return e?.it.use({ event: ev, legacy: false }); }
   if (d.jet) return JETS[d.jet](d.k, ev);
   if (d.g) { v.tab = d.g; v.lv = null; v.pg = 0; }
   if (d.l) { v.tab = "s"; v.lv = Number(d.l); v.pg = 0; }
   if (d.f) v.fil = v.fil === d.f ? null : d.f;
   if (d.c != null) await mettreCouleur(d.c);
+  if (d.mo != null) await (pnj(actor) ? game.settings.set(ID, "motifMonstres", d.mo) : marquer("motif", d.mo));
   if (d.a) await GESTES[d.a]?.(ev);
   cacherFiche(); maj();
 };
@@ -439,7 +493,7 @@ const phrase = t => { const m = t.match(/^(.*?)(?: and can use a reaction| et pe
 const traduire = n => { for (const x of n.childNodes) { if (x.nodeType !== 3) { traduire(x); continue; } const t = phrase(x.data.trim()); if (t) x.data = t; } };
 const habiller = (h, a, titre) => {
   const s = styleDe(a), col = (pnj(a) ? game.settings.get(ID, "couleurMonstres") : drapeau(a, "couleur")) || STYLES[s], f = game.settings.get(ID, "police");
-  h.classList.add("dom-reac"); h.dataset.s = s; h.style.setProperty("--col", sombre(col));
+  h.classList.add("dom-reac"); h.dataset.s = s; h.dataset.m = motifDe(a); h.style.setProperty("--col", sombre(col));
   if (f) for (const k of ["--f", "--ft"]) h.style.setProperty(k, `"${f}", sans-serif`);
   const t = h.querySelector(".window-header .window-title"); if (t && !t.parentElement.querySelector(".dr-t")) t.insertAdjacentHTML("beforebegin", `<span class="dr-t">${esc(titre)}</span>`);
 };
@@ -571,9 +625,10 @@ const reglagesFoundry = () => {
   game.settings.register(ID, "replier", { name: "Replier les longs textes du chat", hint: "Les descriptions de plus de 800 caractères arrivent fermées. Clique sur le titre de la carte pour lire le texte.", scope: "client", config: true, type: Boolean, default: true, onChange: () => ui.chat?.render() });
   game.settings.register(ID, "ciblesPosees", { scope: "client", config: false, type: Boolean, default: false });
   game.settings.register(ID, "police", { name: "Police du HUD", scope: "client", config: false, type: String, default: "", onChange: maj });
+  game.settings.register(ID, "motifMonstres", { scope: "client", config: false, type: String, default: "", onChange: maj });
   game.settings.register(ID, "couleurMonstres", { name: "Couleur du fond des monstres", hint: "Vide : noir.", scope: "client", config: false, type: String, default: "", onChange: maj });
 };
-globalThis.DomHud = { version: "1.0.10", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
+globalThis.DomHud = { version: "1.0.11", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
 const demarrer = () => { if (game.system.id !== "dnd5e") return; brancher(); ecouter(); choisir(); chargerCommunes().catch(e => console.warn("HUD de Dom |", e)); nomsDegats(); retenirAnimations(); Hooks.once("aa.initialize", retenirAnimations); activerCibles().catch(e => console.warn("HUD de Dom |", e)); };
 if (globalThis.game?.ready) { reglagesFoundry(); demarrer(); } else { Hooks.once("init", reglagesFoundry); Hooks.once("ready", demarrer); }
 })();
