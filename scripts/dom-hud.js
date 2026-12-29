@@ -100,7 +100,7 @@ const LEG = { legendary: "légendaire", mythic: "mythique", lair: "repaire" };
 const legendaires = D => D.L.flatMap(e => Object.keys(LEG).flatMap(t => {
   const A = e.acts.filter(x => x.activation?.type === t); if (!A.length) return [];
   const mixte = A.length < e.acts.length, n = e.it.name.replace(/^lair\s*:\s*/i, "");
-  return [{ ...e, acts: A, t, leg: true, act: mixte ? A[0].id : null, nom: mixte && A[0].name && !/^midi/i.test(A[0].name) ? `${n}, ${A[0].name}` : n, cout: t === "lair" ? 0 : Math.max(...A.map(x => Number(x.activation.value) || 1)) }];
+  return [{ ...e, acts: A, t, leg: true, act: mixte ? A[0].id : null, nom: mixte && A[0]._source?.name && !/^midi/i.test(A[0].name) ? `${n}, ${A[0].name}` : n, cout: t === "lair" ? 0 : Math.max(...A.map(x => Number(x.activation.value) || 1)) }];
 })).sort((x, y) => (x.t === "lair") - (y.t === "lair") || x.cout - y.cout);
 const seulLeg = e => e.g !== "s" && e.acts.length && e.acts.every(x => LEG[x.activation?.type]);
 const reserve = r => Number(r?.max) ? Math.max(0, Number(r.value ?? (r.max - (r.spent ?? 0))) || 0) : null;
@@ -303,6 +303,7 @@ const montrerFiche = async (cible, e) => {
     tip.hidden = false; const r = cible.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, tx = tip.querySelector(".tx");
     tx.classList.toggle("long", tx.scrollHeight > tx.clientHeight + 4 && tx.scrollTop + tx.clientHeight < tx.scrollHeight - 4);
     let x = r.left + r.width / 2 - w / 2, y = r.top - h - 10; if (y < 8) { y = 8; x = r.right + 12 + w < innerWidth ? r.right + 12 : r.left - w - 12; }
+    const f = e.cote?.getBoundingClientRect(); if (f && (f.right + 10 + w < innerWidth || f.left - 10 - w > 0)) { x = f.right + 10 + w < innerWidth ? f.right + 10 : f.left - 10 - w; y = Math.clamp(r.top, 8, Math.max(8, innerHeight - h - 8)); }
     tip.style.left = `${Math.clamp(x, 8, Math.max(8, innerWidth - w - 8))}px`; tip.style.top = `${y}px`;
   };
   await new Promise(r => setTimeout(r, 140));
@@ -408,6 +409,91 @@ const brancher = () => {
   addEventListener("dragend", () => { tire = null; }); addEventListener("resize", maj);
 };
 
+/* ---------- menu des réactions de Midi-QOL ---------- */
+const PHRASES = [
+  ["is critically hit by", "reçoit un coup critique de"], ["is hit by", "est touché par"], ["is targeted by", "est ciblé par"], ["is missed by", "est manqué par"],
+  ["is healed by", "est soigné par"], ["is damaged by", "est blessé par"], ["is about to be attacked by", "va être attaqué par"], ["is attacked by", "est attaqué par"],
+  ["must save because of", "doit faire une sauvegarde contre"], ["failed a save because of", "a raté sa sauvegarde contre"], ["succeeded on a save because of", "a réussi sa sauvegarde contre"],
+];
+const phrase = t => { const m = t.match(/^(.*?)(?: and can use a reaction| et peut utiliser une réaction)\s*\.?$/i); if (!m) return null; const p = PHRASES.find(([en]) => m[1].includes(` ${en} `)); return (p ? m[1].replace(p[0], p[1]) : m[1]).replace(/ which fumbled$/, ", qui a fait un échec critique") + "."; };
+const traduire = n => { for (const x of n.childNodes) { if (x.nodeType !== 3) { traduire(x); continue; } const t = phrase(x.data.trim()); if (t) x.data = t; } };
+const habiller = (h, a, titre) => {
+  const s = styleDe(a), col = (pnj(a) ? game.settings.get(ID, "couleurMonstres") : drapeau(a, "couleur")) || STYLES[s], f = game.settings.get(ID, "police");
+  h.classList.add("dom-reac"); h.dataset.s = s; h.style.setProperty("--col", sombre(col));
+  if (f) for (const k of ["--f", "--ft"]) h.style.setProperty(k, `"${f}", sans-serif`);
+  const t = h.querySelector(".window-header .window-title"); if (t && !t.parentElement.querySelector(".dr-t")) t.insertAdjacentHTML("beforebegin", `<span class="dr-t">${titre}</span>`);
+};
+const habillerReaction = app => {
+  const h = app.element, a = app.data?.actor, B = app.data?.buttons, corps = h?.querySelector(".dialog-buttons"); if (!a || !B || !corps) return;
+  habiller(h, a, "Réaction");
+  const texte = corps.previousElementSibling; traduire(texte); texte.classList.add("dr-tx");
+  const total = Number(app.data.timeout) || 0, passe = Math.max(0, (Date.now() - app.startTime) / 1000);
+  const haut = document.createElement("div"); haut.className = "dr-h"; haut.innerHTML = `<img src="${esc(a.img)}" alt="" draggable="false"><div><strong>${esc(a.token?.name ?? a.name)}</strong></div>`;
+  texte.before(haut); haut.lastElementChild.append(texte);
+  if (total) haut.insertAdjacentHTML("afterend", `<div class="dr-b" title="Temps pour répondre"><i style="animation-duration:${total}s;animation-delay:-${passe}s"></i></div>`);
+  corps.removeAttribute("style");
+  for (const b of corps.querySelectorAll(".dialog-button")) {
+    const act = fromUuidSync(B[b.dataset.button]?.key ?? "", { strict: false }), it = act?.item; if (!it) continue;
+    const l = it.type === "spell" ? it.system.level ?? 0 : null, r = restant(a, it, [act]), nom = act._source?.name && !/^midi/i.test(act.name) && act.name !== it.name ? act.name : "";
+    const sous = [nom, l == null ? "" : l ? `Sort de niveau ${l}` : "Cantrip", r == null ? "" : `${r} utilisation${r > 1 ? "s" : ""}`].filter(Boolean).join(", ");
+    b.innerHTML = `<img src="${esc(it.img)}" alt="" draggable="false"><span><strong>${esc(it.name)}</strong>${sous ? `<small>${esc(sous)}</small>` : ""}</span>`;
+    b.addEventListener("pointerover", e => { if (e.pointerType === "touch" || b.contains(e.relatedTarget)) return; montrerFiche(b, { it, acts: [act], g: l == null ? "c" : "s", l: l ?? 0, k: it.system.properties?.has?.("concentration"), rit: false, t: "reaction", cote: h }); });
+    b.addEventListener("pointerout", e => { if (!b.contains(e.relatedTarget)) cacherFiche(); });
+    b.addEventListener("click", cacherFiche);
+  }
+  const non = document.createElement("button"); non.type = "button"; non.className = "dr-n"; non.textContent = "Ne pas réagir"; non.addEventListener("click", () => app.close()); corps.append(non);
+};
+
+/* ---------- choix des cibles de Midi-QOL ---------- */
+const habillerCibles = app => {
+  const h = app.element, act = app.data?.activity, it = act?.item, a = act?.actor ?? app.data?.actor, form = h?.querySelector('[data-application-part="main"]'); if (!a || !it || !form) return;
+  habiller(h, a, "Cibles"); h.classList.add("dom-cible");
+  const liste = form.querySelector(".midi-qol-target-confirmation-list"), B = [...liste.querySelectorAll(".midi-qol-box")], max = app.data.maxTargets;
+  for (const n of [...form.childNodes]) if (n !== liste) n.remove();
+  const n = B.length, borne = Number.isFinite(max) && max > 0, moi = canvas.tokens.placeables.find(t => t.actor?.uuid === a.uuid)?.document.disposition ?? a.prototypeToken?.disposition ?? 0;
+  liste.insertAdjacentHTML("beforebegin", `<div class="dr-h"><img src="${esc(it.img)}" alt="" draggable="false"><div><strong>${esc(it.name)}</strong><div class="dr-tx${borne && n > max ? " trop" : ""}">${n ? `${n} cible${n > 1 ? "s" : ""}${borne ? ` (maximum ${max})` : ""}` : "Aucune cible"}</div></div></div>`);
+  for (const b of B) {
+    const im = b.querySelector("img"), d = fromUuidSync(im?.id ?? "", { strict: false }); if (!d) continue;
+    const nom = b.querySelector("strong")?.textContent.trim() ?? "", ami = moi && d.disposition === moi && d.actor?.uuid !== a.uuid, soi = d.actor?.uuid === a.uuid;
+    b.innerHTML = `<img src="${esc(im.getAttribute("src"))}" alt="" draggable="false"><span><strong>${esc(nom)}</strong>${soi ? "<small>Toi</small>" : ami ? "<small>Allié</small>" : ""}</span><button type="button" title="Enlever" aria-label="Enlever ${esc(nom)}">✕</button>`;
+    b.classList.toggle("ami", !!(ami || soi));
+    b.querySelector("button").addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); d.object?.setTarget(false, { user: game.user, releaseOthers: false }); });
+  }
+  liste.insertAdjacentHTML("afterend", `<p class="dr-i">${n ? "Shift + clic sur un jeton pour l’ajouter." : "Clique le jeton à cibler. Shift + clic pour en ajouter d’autres."}</p>`);
+  for (const [k, l] of [["roll", "Lancer"], ["cancel", "Annuler"], ["clearTargets", "Tout enlever"]]) { const b = h.querySelector(`.form-footer [data-action="${k}"]`); if (b) { b.textContent = l; b.setAttribute("type", "button"); } }
+};
+// Automated Animations joue dès que le gabarit est posé : on attend « Lancer », et rien ne joue si le sort est annulé
+const attendreCibles = () => new Promise(fin => {
+  let app = null, oui = false, minuterie = null;
+  const clic = e => { if (e.target.closest?.('[data-action="roll"]')) oui = true; };
+  const a = Hooks.on("renderTargetConfirmationDialog", x => { if (app) return; app = x; clearTimeout(minuterie); x.element.addEventListener("click", clic, true); });
+  const b = Hooks.on("closeTargetConfirmationDialog", x => { if (x === app) finir(oui); });
+  const finir = r => { clearTimeout(minuterie); Hooks.off("renderTargetConfirmationDialog", a); Hooks.off("closeTargetConfirmationDialog", b); fin(r); };
+  minuterie = setTimeout(() => finir(true), 2000);
+});
+const retenirAnimations = () => {
+  if (!game.modules.get("midi-qol")?.active || !game.modules.get("autoanimations")?.active) return;
+  for (const h of Hooks.events.createMeasuredTemplate ?? []) {
+    if (!/flags\?\.dnd5e\?\.origin/.test(String(h.fn)) || !/templateAnimation/.test(String(h.fn))) continue;
+    const jouer = h.fn;
+    h.fn = async (gabarit, options, qui) => {
+      const t = game.settings.get("midi-qol", "TargetConfirmation");
+      if (qui === game.user.id && gabarit.flags?.dnd5e?.origin && t?.enabled && (t.hasAoE || t.always) && !(await attendreCibles())) return;
+      return jouer(gabarit, options, qui);
+    };
+  }
+};
+// ouvre la fenêtre pour les zones et quand rien n'est ciblé; une seule fois par poste, pour respecter un choix fait ensuite
+const activerCibles = async () => {
+  if (!game.modules.get("midi-qol")?.active || !game.settings.get(ID, "cibles") || game.settings.get(ID, "ciblesPosees")) return;
+  const t = game.settings.get("midi-qol", "TargetConfirmation") ?? {};
+  await game.settings.set("midi-qol", "TargetConfirmation", { ...t, enabled: true, hasAoE: true, noneTargeted: true, gridPosition: { x: 1, y: 0 } });
+  await game.settings.set(ID, "ciblesPosees", true);
+};
+
+// noms de dégâts retirés de D&D 5e 5.x mais encore demandés par Chris's Premades (« DND5E.DamageLightning »)
+const nomsDegats = () => { const T = game.i18n.translations.DND5E ??= {}; for (const [k, v] of Object.entries(CONFIG.DND5E.damageTypes ?? {})) { const c = `Damage${k.charAt(0).toUpperCase()}${k.slice(1)}`; if (!game.i18n.has(`DND5E.${c}`)) T[c] = game.i18n.localize(v.label ?? k); } };
+
 /* ---------- mises à jour ---------- */
 const concerne = d => { let p = d; while (p) { if (p.uuid === actor?.uuid) return true; p = p.parent; } return false; };
 const ecouter = () => {
@@ -423,15 +509,20 @@ const ecouter = () => {
     const act = fromUuidSync(u, { strict: false }), a = act?.actor ?? m.getAssociatedActor?.(), t = act?.activation?.type; if (!a || !TYPES[t]) return;
     if (!depense.has(a.uuid)) depense.set(a.uuid, new Set()); depense.get(a.uuid).add(t); if (a.uuid === actor?.uuid) maj();
   });
+  Hooks.on("renderReactionDialog", app => { try { habillerReaction(app); } catch (e) { console.warn("HUD de Dom |", e); } });
+  Hooks.on("renderTargetConfirmationDialog", app => { try { habillerCibles(app); } catch (e) { console.warn("HUD de Dom |", e); } });
+  Hooks.on("closeReactionDialog", () => cacherFiche());
   Hooks.on("collapseSidebar", () => setTimeout(maj, 260));
 };
 const reglagesFoundry = () => {
   game.settings.register(ID, "taille", { name: "Taille du HUD", scope: "client", config: true, type: new foundry.data.fields.NumberField({ required: true, min: .7, max: 1.6, step: .05, initial: 1 }), onChange: maj });
   game.settings.register(ID, "largeur", { name: "Largeur du HUD", hint: "Nombre maximal de cases par rangée.", scope: "client", config: true, type: new foundry.data.fields.NumberField({ required: true, integer: true, min: 13, max: 30, step: 1, initial: 14 }), onChange: maj });
+  game.settings.register(ID, "cibles", { name: "Choix des cibles", hint: "Ouvre la fenêtre de Midi-QOL pour confirmer les cibles d’une zone, ou quand rien n’est ciblé. Chaque joueur peut ensuite la changer dans les réglages de Midi-QOL.", scope: "world", config: true, type: Boolean, default: true, requiresReload: true });
+  game.settings.register(ID, "ciblesPosees", { scope: "client", config: false, type: Boolean, default: false });
   game.settings.register(ID, "police", { name: "Police du HUD", scope: "client", config: false, type: String, default: "", onChange: maj });
   game.settings.register(ID, "couleurMonstres", { name: "Couleur du fond des monstres", hint: "Vide : noir.", scope: "client", config: false, type: String, default: "", onChange: maj });
 };
-globalThis.DomHud = { version: "1.0.6", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
-const demarrer = () => { if (game.system.id !== "dnd5e") return; brancher(); ecouter(); choisir(); chargerCommunes().catch(e => console.warn("HUD de Dom |", e)); };
+globalThis.DomHud = { version: "1.0.8", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
+const demarrer = () => { if (game.system.id !== "dnd5e") return; brancher(); ecouter(); choisir(); chargerCommunes().catch(e => console.warn("HUD de Dom |", e)); nomsDegats(); retenirAnimations(); activerCibles().catch(e => console.warn("HUD de Dom |", e)); };
 if (globalThis.game?.ready) { reglagesFoundry(); demarrer(); } else { Hooks.once("init", reglagesFoundry); Hooks.once("ready", demarrer); }
 })();

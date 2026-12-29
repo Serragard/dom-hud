@@ -23,6 +23,8 @@ Ensuite, activer **HUD de Dom** dans **Manage Modules**. Désactiver les autres 
 - **Légendaires (MJ)** : un onglet pour les monstres qui ont des actions légendaires ou de repaire, avec le coût de chacune et ce qu'il reste.
 - **Montrer une image (MJ)** : clic droit sur le portrait. Après confirmation, tous les joueurs connectés voient l'image en grand, sans le nom.
 - **✕ à côté d'un sort** : arrête la concentration.
+- **Réactions** : le menu de Midi-QOL prend le style du HUD. Survole une réaction pour lire sa fiche.
+- **Cibles** : après avoir placé un gabarit, une fenêtre montre qui est touché. **✕** enlève une cible, Shift + clic en ajoute une. Elle s'ouvre aussi quand rien n'est ciblé. L'animation du sort attend « Lancer ».
 - **Roue dentée** : couleur du fond, police, taille et largeur (de 13 à 30 cases par rangée, selon la place).
 
 ## Pour le MJ
