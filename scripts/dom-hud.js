@@ -9,7 +9,7 @@ const esc = s => foundry.utils.escapeHTML?.(String(s ?? "")) ?? String(s ?? "").
 const sg = n => (n < 0 ? "−" : "+") + Math.abs(n || 0);
 const RO = ["Cantrips", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
 // symboles déjà présents dans Foundry et D&D 5e : statuts du système et Font Awesome
-const FA = { "campfire": "fa-utensils", "camping-tent": "fa-campground", "cog": "fa-gear", "bordered-shield": "fa-shield-heart" };
+const FA = { "campfire": "fa-utensils", "camping-tent": "fa-campground", "cog": "fa-gear", "bordered-shield": "fa-shield-heart", "dice": "fa-dice" };
 const statut = id => CONFIG.statusEffects.find(e => e.id === id)?.img ?? { concentrating: "systems/dnd5e/icons/svg/statuses/concentrating.svg", dead: "systems/dnd5e/icons/svg/statuses/dead.svg" }[id];
 const ic = n => FA[n] ? `<i class="fa-solid ${FA[n]}" inert></i>` : `<img class="st" src="${esc(statut(n === "death-skull" ? "dead" : "concentrating"))}" alt="" draggable="false">`;
 const TYPES = { action: ["act", "Action"], bonus: ["bonus", "Bonus"], reaction: ["reaction", "Réaction"] };
@@ -253,6 +253,19 @@ const resume = e => {
   return s || (txt.length > 110 ? txt.slice(0, 108).replace(/\s\S*$/, "") + "…" : txt);
 };
 const recharge = it => { const r = it.system.uses?.recovery?.find?.(x => x.period === "recharge"); return r ? ` (${r.formula && r.formula !== "6" ? `${r.formula}-6` : "6"})` : ""; };
+// recharge sur un d6 : le bouton s'allume au début du tour du monstre, une seule fois par tour
+const aLancer = new Map();
+const videRecharge = it => !!recharge(it) && Number(it.system.uses?.max) > 0 && !(Number(it.system.uses.value) > 0);
+const preparerRecharges = a => { if (a) aLancer.set(a.uuid, new Set([...a.items].filter(videRecharge).map(i => i.id))); };
+const puceRecharge = it => {
+  if (!videRecharge(it)) return "";
+  const n = recharge(it).trim().slice(1, -1), ok = !combattant() || aLancer.get(actor.uuid)?.has(it.id);
+  return ok ? `<span class="rch" data-rc="${it.id}" role="button">${ic("dice")}Lancer la recharge (${n})</span>` : `<span class="rch non">Recharge à son prochain tour (${n})</span>`;
+};
+const lancerRecharge = async id => {
+  const it = actor.items.get(id), d = aLancer.get(actor.uuid); if (!it || !videRecharge(it) || combattant() && !d?.has(id)) return;
+  d?.delete(id); maj(); await it.system.uses.rollRecharge(); maj();
+};
 const vueMonstre = c => {
   const { D, v } = c, s = actor.system, K = CONFIG.DND5E, A = s.abilities ?? {}, per = 8;
   const lgd = legendaires(D), rl = reserve(s.resources?.legact);
@@ -273,7 +286,7 @@ const vueMonstre = c => {
   <div class="ab cache">${["str", "dex", "con", "int", "wis", "cha"].filter(k => A[k]).map(k => { const n = (K.abilities[k]?.abbreviation ?? k).toUpperCase(); return `<div><b>${n}</b><button data-jet="test" data-k="${k}" title="Test de ${n}">${A[k].value} (${sg(A[k].mod)})</button><button class="${A[k].proficient ? "pro" : ""}" data-jet="save" data-k="${k}" title="Sauvegarde de ${n}">${ic("bordered-shield")}${sg(sv(A[k]))}</button></div>`; }).join("")}</div><hr class="cache">
   <div class="cache">${lignes.map(([a, b]) => `<p><b>${a}</b> ${b}</p>`).join("")}${cr != null ? `<p><b>CR</b> ${{ 0.125: "1/8", 0.25: "1/4", 0.5: "1/2" }[cr] ?? cr}</p>` : ""}</div></div>
   <div class="ac"><div class="ong"><button class="on">${v.tab === "x" ? "Actions" : v.tab === "t" ? "Traits" : v.tab === "g" ? (lgd.some(e => e.t !== "lair") ? `Actions légendaires${rl != null ? ` : ${rl} sur ${s.resources.legact.max}` : ""}` : "Actions de repaire") : v.lv ? `Sorts de niveau ${RO[v.lv]}` : "Cantrips"}</button><span class="outils">${fl}</span></div>
-  <div class="li" style="${V.length < 5 ? "--lc:1" : cases() > 18 && largeur() > 180 + 1280 * Math.max(.8, zoom()) ? "--lc:3" : ""}">${V.map(e => `<button data-i="${e.it.id}" ${e.act ? `data-act="${e.act}"` : ""} class="${vide(e, c.S, c.P) || (v.fil && !e.leg && e.t !== v.fil) || (e.cout && rl != null && e.cout > rl) ? "off" : ""}"><span class="c ${TT(e)}">${img(e)}<s></s></span><span><strong>${esc(e.nom ?? e.it.name)}${e.cout > 1 ? ` (coûte ${e.cout})` : e.t === "lair" ? " (repaire)" : e.t === "mythic" ? " (mythique)" : ""}${recharge(e.it)}${e.r != null ? ` [${e.r}]` : ""}.</strong> ${esc(resume(e))}${e.k ? " <em>Concentration.</em>" : ""}</span></button>`).join("")}</div>
+  <div class="li" style="${V.length < 5 ? "--lc:1" : cases() > 18 && largeur() > 180 + 1280 * Math.max(.8, zoom()) ? "--lc:3" : ""}">${V.map(e => `<button data-i="${e.it.id}" ${e.act ? `data-act="${e.act}"` : ""} class="${videRecharge(e.it) ? "rech " : ""}${vide(e, c.S, c.P) || (v.fil && !e.leg && e.t !== v.fil) || (e.cout && rl != null && e.cout > rl) ? "off" : ""}"><span class="c ${TT(e)}">${img(e)}<s></s></span><span><span class="dit"><strong>${esc(e.nom ?? e.it.name)}${e.cout > 1 ? ` (coûte ${e.cout})` : e.t === "lair" ? " (repaire)" : e.t === "mythic" ? " (mythique)" : ""}${recharge(e.it)}${e.r != null ? ` [${e.r}]` : ""}.</strong> ${esc(resume(e))}${e.k ? " <em>Concentration.</em>" : ""}</span>${puceRecharge(e.it)}</span></button>`).join("")}</div>
   <div class="bas">${D.base.map(e => cell(e, c)).join("")}${eco(v)}</div></div>${boutons()}</div>${reglages(D)}</div>`;
 };
 const sombre = h => { let c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const l = .3 * c[0] + .59 * c[1] + .11 * c[2]; if (l > 88) c = c.map(v => v * 88 / l); return `rgb(${c.map(Math.round)})`; };
@@ -433,6 +446,7 @@ const montrerImage = async () => {
 const JETS = { test: (k, ev) => actor.rollAbilityCheck({ ability: k, event: ev }), save: (k, ev) => actor.rollSavingThrow({ ability: k, event: ev }), skill: (k, ev) => actor.rollSkill({ skill: k, event: ev }) };
 const clic = async ev => {
   const b = ev.target.closest("button"); if (!b || b.disabled || !actor) return; ev.preventDefault(); ev.stopPropagation();
+  const pr = ev.target.closest(".rch"); if (pr) { cacherFiche(); return pr.dataset.rc ? lancerRecharge(pr.dataset.rc) : undefined; }
   const d = b.dataset, v = vue();
   if (d.i) { const e = trouver(d.i); cacherFiche(); if (d.act) return e?.acts.find(x => x.id === d.act)?.use({ event: ev }); if (e?.g === "t") return e.it.displayCard?.() ?? e.it.use({ event: ev }); if (e?.pack) { const [n] = await actor.createEmbeddedDocuments("Item", [game.items.fromCompendium(e.it)]); return n?.use({ event: ev, legacy: false }); } if (e?.sac?.sac) return equiper(e, ev); return e?.it.use({ event: ev, legacy: false }); }
   if (d.jet) return JETS[d.jet](d.k, ev);
@@ -634,8 +648,8 @@ const ecouter = () => {
   Hooks.on("deleteToken", () => setTimeout(choisir, 0));
   for (const h of ["updateActor", "createItem", "updateItem", "deleteItem", "createActiveEffect", "updateActiveEffect", "deleteActiveEffect"]) Hooks.on(h, d => { if (actor && concerne(d)) maj(); });
   for (const h of ["updateToken"]) Hooks.on(h, d => { if (d.id === token?.id && !token.document.actorLink) maj(); });
-  const nouveau = c => { const a = c?.combatant?.actor; if (a) depense.delete(a.uuid); maj(); };
-  Hooks.on("combatTurnChange", c => nouveau(c)); Hooks.on("combatStart", c => { depense.clear(); maj(); }); Hooks.on("deleteCombat", () => { depense.clear(); maj(); });
+  const nouveau = c => { const a = c?.combatant?.actor; if (a) { depense.delete(a.uuid); preparerRecharges(a); } maj(); };
+  Hooks.on("combatTurnChange", c => nouveau(c)); Hooks.on("combatStart", c => { depense.clear(); aLancer.clear(); maj(); }); Hooks.on("deleteCombat", () => { depense.clear(); aLancer.clear(); maj(); });
   Hooks.on("createChatMessage", m => {
     if (!game.combat?.started) return; const f = m.flags?.dnd5e?.activity, u = f?.uuid; if (!u) return;
     const act = fromUuidSync(u, { strict: false }), a = act?.actor ?? m.getAssociatedActor?.(), t = act?.activation?.type; if (!a || !TYPES[t]) return;
@@ -661,7 +675,7 @@ const reglagesFoundry = () => {
   game.settings.register(ID, "motifMonstres", { scope: "client", config: false, type: String, default: "", onChange: maj });
   game.settings.register(ID, "couleurMonstres", { name: "Couleur du fond des monstres", hint: "Vide : noir.", scope: "client", config: false, type: String, default: "", onChange: maj });
 };
-globalThis.DomHud = { version: "1.0.15", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
-const demarrer = () => { if (game.system.id !== "dnd5e") return; brancher(); ecouter(); choisir(); chargerCommunes().catch(e => console.warn("HUD de Dom |", e)); nomsDegats(); retenirAnimations(); Hooks.once("aa.initialize", retenirAnimations); activerCibles().catch(e => console.warn("HUD de Dom |", e)); };
+globalThis.DomHud = { version: "1.0.16", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
+const demarrer = () => { if (game.system.id !== "dnd5e") return; brancher(); ecouter(); if (game.combat?.started) preparerRecharges(game.combat.combatant?.actor); choisir(); chargerCommunes().catch(e => console.warn("HUD de Dom |", e)); nomsDegats(); retenirAnimations(); Hooks.once("aa.initialize", retenirAnimations); activerCibles().catch(e => console.warn("HUD de Dom |", e)); };
 if (globalThis.game?.ready) { reglagesFoundry(); demarrer(); } else { Hooks.once("init", reglagesFoundry); Hooks.once("ready", demarrer); }
 })();

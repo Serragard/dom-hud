@@ -35,6 +35,8 @@ Ensuite, activer **HUD de Dom** dans **Manage Modules**. Désactiver les autres 
 
 Un clic sur un monstre ouvre sa fiche en noir. Clique sur une caractéristique pour un test, sur le bouclier pour une sauvegarde, et sur une action pour la lancer.
 
+**Recharge sur un dé** (exemple : « Recharge 5-6 ») : quand la capacité est vide, un bouton **Lancer la recharge (5-6)** apparaît sous son nom au début du tour du monstre. Un clic lance le d6. Réussite : la capacité revient. Échec : le bouton revient au tour suivant. Hors combat, il est toujours là.
+
 ## Bon à savoir
 
 - Les jets, les dégâts et la concentration restent gérés par D&D 5e et Midi-QOL.

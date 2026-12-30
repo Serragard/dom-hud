@@ -370,3 +370,11 @@ body.dom-hud-on #hotbar{visibility:hidden}
 :is(.application,.app).dom-reac.dom-fen:has(.cpr-dialog .flex-col>button:nth-of-type(4)):not(:has(.cpr-dialog img)) .cpr-dialog .flex-col{grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
 :is(.application,.app).dom-reac.dom-fen:has(.cpr-dialog .flex-col>button:nth-of-type(4)):not(:has(.cpr-dialog img)) .window-content .flex-col>button:not(.dom-nu){min-height:26px;height:auto;padding:2px;font-size:14px}
 :is(.application,.app).dom-reac.dom-fen:has(.cpr-dialog .flex-col>button:nth-of-type(4)):not(:has(.cpr-dialog img)) .cpr-dialog .flex-col>button[name="false"]{grid-column:1/-1}
+
+/* recharge sur un d6 (monstres) */
+#dom-hud .li .rech.off{opacity:1}
+#dom-hud .li .rech.off .c,#dom-hud .li .rech.off .dit{opacity:.42}
+#dom-hud .li button .rch{pointer-events:auto!important}
+#dom-hud .li .rch{display:flex;width:fit-content;align-items:center;gap:6px;margin-top:4px;padding:5px 10px;border-radius:4px;border:1px solid var(--or);background:color-mix(in srgb,var(--or) 26%,#0008);color:#fff;font-weight:700;cursor:pointer}
+#dom-hud .li .rch:hover{background:color-mix(in srgb,var(--or) 50%,#0008)}
+#dom-hud .li .rch.non{border-color:transparent;background:none;padding:0;color:var(--mut);font-weight:400;cursor:default}
