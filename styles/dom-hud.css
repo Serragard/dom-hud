@@ -361,3 +361,12 @@ body.dom-hud-on #hotbar{visibility:hidden}
 #dom-hud .reg{max-height:max(260px,calc(100vh - 240px));overflow:auto}
 #dom-hud .c.ote{opacity:.35;filter:grayscale(1)}
 #dom-ombre{position:fixed;z-index:10000;width:40px;height:40px;translate:-50% -50%;pointer-events:none;border:1px solid #c9a24b;opacity:.85}
+/* questions à plusieurs choix sans image (type de dégâts...) : version compacte, trois par ligne */
+:is(.application,.app).dom-reac.dom-fen:has(.cpr-dialog .flex-col>button:nth-of-type(4)):not(:has(.cpr-dialog img)){width:min(300px,calc(100vw - 16px))!important;min-width:0}
+:is(.application,.app).dom-reac.dom-fen:has(.cpr-dialog .flex-col>button:nth-of-type(4)):not(:has(.cpr-dialog img)) .window-header{min-height:0;padding:4px 4px 4px 8px}
+:is(.application,.app).dom-reac.dom-fen:has(.cpr-dialog .flex-col>button:nth-of-type(4)):not(:has(.cpr-dialog img)) .dr-t{font-size:16px}
+:is(.application,.app).dom-reac.dom-fen:has(.cpr-dialog .flex-col>button:nth-of-type(4)):not(:has(.cpr-dialog img)) .window-content{padding:6px;gap:4px;font-size:15px}
+:is(.application,.app).dom-reac.dom-fen:has(.cpr-dialog .flex-col>button:nth-of-type(4)):not(:has(.cpr-dialog img)) .window-content p.content{margin:0;text-align:center}
+:is(.application,.app).dom-reac.dom-fen:has(.cpr-dialog .flex-col>button:nth-of-type(4)):not(:has(.cpr-dialog img)) .cpr-dialog .flex-col{grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+:is(.application,.app).dom-reac.dom-fen:has(.cpr-dialog .flex-col>button:nth-of-type(4)):not(:has(.cpr-dialog img)) .window-content .flex-col>button:not(.dom-nu){min-height:26px;height:auto;padding:2px;font-size:14px}
+:is(.application,.app).dom-reac.dom-fen:has(.cpr-dialog .flex-col>button:nth-of-type(4)):not(:has(.cpr-dialog img)) .cpr-dialog .flex-col>button[name="false"]{grid-column:1/-1}
