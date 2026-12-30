@@ -358,3 +358,4 @@ body.dom-hud-on #hotbar{visibility:hidden}
 .dom-equip .form-footer{flex-direction:column}
 .dom-equip .form-footer>button{flex:none;width:100%}
 #dom-hud .reg{max-height:max(260px,calc(100vh - 240px));overflow:auto}
+#dom-hud .c.ote{opacity:.35;filter:grayscale(1)}

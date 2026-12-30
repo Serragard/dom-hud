@@ -470,7 +470,10 @@ const brancher = () => {
     if ("nv" in t.dataset) await marquer("nouveautes", t.checked);
     maj();
   });
-  el.addEventListener("dragstart", e => { const c = e.target.closest("[draggable]"), x = c && trouver(c.dataset.i); if (!x) return; tire = { id: x.it.id, j: c.dataset.j }; cacherFiche(); e.dataTransfer.setData("text/plain", JSON.stringify(x.it.toDragData())); });
+  el.addEventListener("dragstart", e => { const c = e.target.closest("[draggable]"), x = c && trouver(c.dataset.i); if (!x) return; tire = { id: x.it.id, j: c.dataset.j }; cacherFiche();
+    // Shift + glisser depuis « Ma barre » : l'icône est enlevée si on la lâche ailleurs que sur une case
+    if (e.shiftKey && tire.j != null && !pnj(actor)) { tire.ote = true; tire.qui = actor.uuid; c.classList.add("ote"); e.dataTransfer.setData("text/x-dom-hud", tire.id); e.dataTransfer.effectAllowed = "move"; }
+    else e.dataTransfer.setData("text/plain", JSON.stringify(x.it.toDragData())); });
   const cible = e => e.target.closest(".gr .c[data-j]") || e.target.closest('.ong [data-g="x"]');
   el.addEventListener("dragover", e => { if (!pnj(actor) && cible(e)) e.preventDefault(); });
   el.addEventListener("drop", async e => {
@@ -482,7 +485,13 @@ const brancher = () => {
     else { const j = Number(c.dataset.j), autre = T[j] ?? null, vieux = T.findIndex(y => y?.it.id === id); if (de != null) T[de] = autre; else if (vieux >= 0) T[vieux] = null; T[j] = x; }
     await ecrireBarre(T);
   });
-  addEventListener("dragend", () => { tire = null; }); addEventListener("resize", maj);
+  addEventListener("dragover", e => { if (!tire?.ote) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (!el.contains(e.target)) e.stopPropagation(); }, true);
+  addEventListener("drop", async e => {
+    if (!tire?.ote || (el.contains(e.target) && cible(e))) return; e.preventDefault(); e.stopPropagation();
+    const { j, id, qui } = tire; tire = null; if (actor?.uuid !== qui) return;
+    const T = barre(sources); if (T[j]?.it.id !== id) return; T[j] = null; await ecrireBarre(T);
+  }, true);
+  addEventListener("dragend", () => { tire = null; el.querySelector(".c.ote")?.classList.remove("ote"); }); addEventListener("resize", maj);
 };
 
 /* ---------- menu des réactions de Midi-QOL ---------- */

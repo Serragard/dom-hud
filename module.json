@@ -2,7 +2,7 @@
   "id": "dom-hud",
   "title": "HUD de Dom",
   "description": "Barre de combat pour D&D 5e : elle apparaît quand on clique sur un jeton et lit la fiche en direct.",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "authors": [
     {
       "name": "Dom"
