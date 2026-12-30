@@ -470,10 +470,8 @@ const brancher = () => {
     if ("nv" in t.dataset) await marquer("nouveautes", t.checked);
     maj();
   });
-  el.addEventListener("dragstart", e => { const c = e.target.closest("[draggable]"), x = c && trouver(c.dataset.i); if (!x) return; tire = { id: x.it.id, j: c.dataset.j }; cacherFiche();
-    // Shift + glisser depuis « Ma barre » : l'icône est enlevée si on la lâche ailleurs que sur une case
-    if (e.shiftKey && tire.j != null && !pnj(actor)) { tire.ote = true; tire.qui = actor.uuid; c.classList.add("ote"); e.dataTransfer.setData("text/x-dom-hud", tire.id); e.dataTransfer.effectAllowed = "move"; }
-    else e.dataTransfer.setData("text/plain", JSON.stringify(x.it.toDragData())); });
+  el.addEventListener("dragstart", e => { if (porte) return e.preventDefault(); const c = e.target.closest("[draggable]"), x = c && trouver(c.dataset.i); if (!x) return; tire = { id: x.it.id, j: c.dataset.j }; cacherFiche();
+    e.dataTransfer.setData("text/plain", JSON.stringify(x.it.toDragData())); });
   const cible = e => e.target.closest(".gr .c[data-j]") || e.target.closest('.ong [data-g="x"]');
   el.addEventListener("dragover", e => { if (!pnj(actor) && cible(e)) e.preventDefault(); });
   el.addEventListener("drop", async e => {
@@ -485,13 +483,36 @@ const brancher = () => {
     else { const j = Number(c.dataset.j), autre = T[j] ?? null, vieux = T.findIndex(y => y?.it.id === id); if (de != null) T[de] = autre; else if (vieux >= 0) T[vieux] = null; T[j] = x; }
     await ecrireBarre(T);
   });
-  addEventListener("dragover", e => { if (!tire?.ote) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (!el.contains(e.target)) e.stopPropagation(); }, true);
+  // Shift enfoncé en cours de glissement : l'icône est enlevée si on la lâche ailleurs que sur une case
+  addEventListener("dragover", e => { if (tire?.j != null && !pnj(actor)) { tire.ote = e.shiftKey; tire.qui = actor.uuid; } if (!tire?.ote) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (!el.contains(e.target)) e.stopPropagation(); }, true);
   addEventListener("drop", async e => {
     if (!tire?.ote || (el.contains(e.target) && cible(e))) return; e.preventDefault(); e.stopPropagation();
     const { j, id, qui } = tire; tire = null; if (actor?.uuid !== qui) return;
     const T = barre(sources); if (T[j]?.it.id !== id) return; T[j] = null; await ecrireBarre(T);
   }, true);
-  addEventListener("dragend", () => { tire = null; el.querySelector(".c.ote")?.classList.remove("ote"); }); addEventListener("resize", maj);
+  addEventListener("dragend", () => { tire = null; });
+  // Shift + glisser : les navigateurs ne démarrent pas de glissement quand Shift est enfoncé, alors on suit la souris nous-mêmes
+  let porte = null;
+  const lacher = () => { if (!porte) return; porte.ombre?.remove(); porte = null; tire = null; el.querySelector(".c.ote")?.classList.remove("ote"); };
+  el.addEventListener("pointerdown", e => { const c = e.shiftKey && !e.button && e.target.closest(".gr .c[data-i][data-j]"); if (c && !pnj(actor)) porte = { id: c.dataset.i, j: Number(c.dataset.j), qui: actor.uuid, x: e.clientX, y: e.clientY, c }; }, true);
+  addEventListener("pointermove", e => {
+    if (!porte) return; if (!(e.buttons & 1)) return lacher();
+    if (!porte.ombre) {
+      if (Math.hypot(e.clientX - porte.x, e.clientY - porte.y) < 6) return;
+      const o = porte.ombre = document.createElement("img"); o.id = "dom-ombre"; o.src = porte.c.querySelector("img")?.src ?? ""; o.alt = ""; document.body.append(o);
+      porte.c.classList.add("ote"); tire = { id: porte.id, j: porte.j }; cacherFiche();
+    }
+    porte.ombre.style.left = `${e.clientX}px`; porte.ombre.style.top = `${e.clientY}px`; e.stopPropagation();
+  }, true);
+  addEventListener("pointerup", async e => {
+    if (!porte) return; const { id, j, qui, ombre } = porte; lacher(); if (!ombre) return; e.stopPropagation();
+    const stop = v => { v.stopPropagation(); v.preventDefault(); }; addEventListener("click", stop, { capture: true, once: true }); setTimeout(() => removeEventListener("click", stop, true), 50);
+    if (actor?.uuid !== qui) return; const T = barre(sources); if (T[j]?.it.id !== id) return;
+    const c = document.elementFromPoint(e.clientX, e.clientY)?.closest("#dom-hud .gr .c[data-j]");
+    if (c) { const k = Number(c.dataset.j); if (k === j) return; const x = T[j]; T[j] = T[k] ?? null; T[k] = x; } else T[j] = null;
+    await ecrireBarre(T);
+  }, true);
+  addEventListener("pointercancel", lacher); addEventListener("resize", maj);
 };
 
 /* ---------- menu des réactions de Midi-QOL ---------- */
@@ -640,7 +661,7 @@ const reglagesFoundry = () => {
   game.settings.register(ID, "motifMonstres", { scope: "client", config: false, type: String, default: "", onChange: maj });
   game.settings.register(ID, "couleurMonstres", { name: "Couleur du fond des monstres", hint: "Vide : noir.", scope: "client", config: false, type: String, default: "", onChange: maj });
 };
-globalThis.DomHud = { version: "1.0.12", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
+globalThis.DomHud = { version: "1.0.14", maj, get actor() { return actor; }, get element() { return el; }, lire, ms: 0 };
 const demarrer = () => { if (game.system.id !== "dnd5e") return; brancher(); ecouter(); choisir(); chargerCommunes().catch(e => console.warn("HUD de Dom |", e)); nomsDegats(); retenirAnimations(); Hooks.once("aa.initialize", retenirAnimations); activerCibles().catch(e => console.warn("HUD de Dom |", e)); };
 if (globalThis.game?.ready) { reglagesFoundry(); demarrer(); } else { Hooks.once("init", reglagesFoundry); Hooks.once("ready", demarrer); }
 })();

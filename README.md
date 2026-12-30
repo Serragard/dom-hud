@@ -18,7 +18,7 @@ Ensuite, activer **HUD de Dom** dans **Manage Modules**. Désactiver les autres 
 - **Onglets** : Ma barre, Sorts, Armes, Capacités, Potions, Parchemins, Objets, Jets.
 - **Signets I, II, III…** : les sorts de ce niveau et les emplacements qui restent.
 - **Survole une icône** pour lire la fiche. La molette fait défiler un texte long.
-- **Ma barre** : vide au départ. Glisse une icône sur l'onglet pour l'ajouter, clic droit ou Shift + glisser hors de la barre pour l'enlever, **Remplir** pour la refaire d'un coup.
+- **Ma barre** : vide au départ. Glisse une icône sur l'onglet pour l'ajouter, clic droit dessus pour l'enlever (ou Shift + glisser hors de la barre), **Remplir** pour la refaire d'un coup.
 - **Sorts d'un objet magique** : une petite image de l'objet dans le coin, et le nombre de charges encadré. Survole pour voir le nom de l'objet et quand la charge revient. Ces sorts ne dépensent pas d'emplacement.
 - **Objet pas équipé** : un petit sac à dos rouge et un contour pointillé. Un soleil veut dire « équipé, mais pas harmonisé ». Clique dessus pour l'équiper : si la place est déjà prise, le HUD demande quoi ranger. En combat, équiper une arme prend l'action bonus (le MJ peut l'enlever dans les réglages).
 - **Portrait** : ouvre la feuille. À 0 PV, il lance la Death Save.

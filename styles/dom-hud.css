@@ -10,6 +10,7 @@
 @font-face{font-family:"DomHud Crimson Text";font-weight:700;font-style:normal;font-display:swap;src:url(../fonts/crimson-text-latin-700-normal.woff2) format("woff2")}
 #dom-hud,#dom-hud *,#dom-tip,#dom-tip *{box-sizing:border-box;min-width:0}
 #dom-hud button{all:unset;box-sizing:border-box;cursor:pointer}
+#dom-hud button[draggable="true"]{-webkit-user-drag:element}
 #dom-hud button:focus-visible{outline:2px solid #fff;outline-offset:1px}
 #dom-hud p,#dom-hud h2,#dom-hud h5{border:0;padding:0;text-shadow:none}
 #dom-hud svg{fill:currentColor;display:block}
@@ -359,3 +360,4 @@ body.dom-hud-on #hotbar{visibility:hidden}
 .dom-equip .form-footer>button{flex:none;width:100%}
 #dom-hud .reg{max-height:max(260px,calc(100vh - 240px));overflow:auto}
 #dom-hud .c.ote{opacity:.35;filter:grayscale(1)}
+#dom-ombre{position:fixed;z-index:10000;width:40px;height:40px;translate:-50% -50%;pointer-events:none;border:1px solid #c9a24b;opacity:.85}
